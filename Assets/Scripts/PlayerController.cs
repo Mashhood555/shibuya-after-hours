@@ -171,6 +171,8 @@ public class PlayerController : MonoBehaviour, IResettable
         if (moving && stepTimer <= 0f)
         {
             SoundRipple.Emit(transform.position, noise, NoiseKind.Footstep, gameObject);
+            if (posture == Posture.Stand) GameAudio.Play(Sfx.Footstep, transform.position, sprint ? 0.9f : 0.55f);
+            else GameAudio.Play(Sfx.CrouchRustle, transform.position, posture == Posture.Prone ? 0.25f : 0.45f);
             stepTimer = sprint ? 0.3f : 0.5f;
         }
     }
@@ -191,6 +193,7 @@ public class PlayerController : MonoBehaviour, IResettable
         State = Vector3.Dot(direction, transform.forward) < -0.3f ? PlayerState.Dodging : PlayerState.Rolling;
         rollReadyAt = Time.time + RollCooldown;
         SoundRipple.Emit(transform.position, RollNoise, NoiseKind.Roll, gameObject);
+        GameAudio.Play(Sfx.Roll, transform.position, 0.8f);
         if (TacticalCamera.Instance != null) TacticalCamera.Instance.Shake(0.05f);
     }
 

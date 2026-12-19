@@ -18,6 +18,7 @@ public class SecurityCamera : MonoBehaviour, IShootable, IResettable
     Transform head;
     Renderer lamp;
     Quaternion baseRotation;
+    AudioSource hum;
     float clock, suspicion, disabledUntil, alarmReadyAt;
 
     public bool IsDestroyed { get; private set; }
@@ -26,6 +27,7 @@ public class SecurityCamera : MonoBehaviour, IShootable, IResettable
     void Awake()
     {
         baseRotation = transform.rotation;
+        hum = GetComponent<AudioSource>();
         head = VisualKit.Pivot(transform, "Camera Head", Vector3.zero);
         var shell = VisualKit.Lit(new Color(0.6f, 0.62f, 0.66f), 0.65f, 0.85f);
         VisualKit.Part(PrimitiveType.Cube, head, "Housing", Vector3.zero, new Vector3(0.28f, 0.22f, 0.45f), shell);
@@ -47,6 +49,7 @@ public class SecurityCamera : MonoBehaviour, IShootable, IResettable
 
     void Update()
     {
+        if (hum != null) hum.mute = !IsOnline; // the hum doubles as a power cue
         if (!IsOnline)
         {
             suspicion = 0f;

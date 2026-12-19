@@ -21,7 +21,13 @@ public class HeistHUD : MonoBehaviour
         Transform root = canvasGo.transform;
 
         objective = Text(root, "Objective", new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1400f, 60f), 30f, TextAlignmentOptions.Center);
-        status = Text(root, "Status", new Vector2(0f, 0f), new Vector2(480f, 110f), new Vector2(900f, 180f), 28f, TextAlignmentOptions.BottomLeft);
+        status = Text(root, "Status", new Vector2(0f, 0f), new Vector2(490f, 125f), new Vector2(900f, 190f), 27f, TextAlignmentOptions.BottomLeft);
+        // Dim backings keep the text crisp over bright marble reflections.
+        Backing(root, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1100f, 56f));
+        Backing(root, Vector2.zero, new Vector2(335f, 125f), new Vector2(630f, 210f));
+        objective.transform.SetAsLastSibling();
+        status.transform.SetAsLastSibling();
+
         prompt = Text(root, "Prompt", new Vector2(0.5f, 0f), new Vector2(0f, 250f), new Vector2(1000f, 60f), 32f, TextAlignmentOptions.Center);
 
         endPanel = new GameObject("End Screen", typeof(Image));
@@ -51,6 +57,17 @@ public class HeistHUD : MonoBehaviour
         }
     }
 
+    static void Backing(Transform parent, Vector2 anchor, Vector2 position, Vector2 size)
+    {
+        var image = new GameObject("Backing", typeof(Image)).GetComponent<Image>();
+        image.transform.SetParent(parent, false);
+        image.rectTransform.anchorMin = image.rectTransform.anchorMax = anchor;
+        image.rectTransform.anchoredPosition = position;
+        image.rectTransform.sizeDelta = size;
+        image.color = new Color(0.02f, 0.03f, 0.05f, 0.62f);
+        image.raycastTarget = false;
+    }
+
     static TMP_Text Text(Transform parent, string name, Vector2 anchor, Vector2 position, Vector2 size, float fontSize, TextAlignmentOptions align)
     {
         var t = new GameObject(name, typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
@@ -73,13 +90,12 @@ public class HeistHUD : MonoBehaviour
         if (game == null || player == null) return;
 
         var w = player.Weapons;
-        string ammo = w.Active == WeaponSlot.Pistol
-            ? $"{w.Magazine}/{w.Reserve}  {(w.Suppressed ? "Suppressed" : "UNSUPPRESSED")}{(w.IsReloading ? "  reloading" : "")}"
-            : w.Active == WeaponSlot.Taser ? $"{w.TaserCharges}/{WeaponSystem.MaxTaserCharges} charges" : "";
-
-        status.text = $"HP {player.Health}/{PlayerController.MaxHealth}    {player.State}\n" +
-                      $"[{(int)w.Active}] {w.Active}  {ammo}\n" +
-                      $"[Q] Decoys {w.Decoys}/{WeaponSystem.MaxDecoys}";
+        status.text =
+            $"HP <color=#FF5A64>{new string('|', Mathf.Max(0, player.Health))}</color> {player.Health}/{PlayerController.MaxHealth}" +
+            $"    <color=#7FE3FF>{player.State}</color>\n" +
+            $"{Slot(w, WeaponSlot.Knife)}   {Slot(w, WeaponSlot.Baton)}   {Slot(w, WeaponSlot.Taser)}   {Slot(w, WeaponSlot.Pistol)}\n" +
+            $"Pistol {w.Magazine}/{w.Reserve}  {(w.Suppressed ? "Suppressed" : "<color=#FF8A4C>UNSUPPRESSED</color>")}{(w.IsReloading ? "  reloading" : "")}\n" +
+            $"Taser {w.TaserCharges}/{WeaponSystem.MaxTaserCharges}    [Q] Decoys {w.Decoys}/{WeaponSystem.MaxDecoys}";
         objective.text = (game.Phase == HeistPhase.Extract ? "Extract at the green rooftop elevator" : "Steal the Kurogane Data Core")
                          + $"    |    Alerts {game.Alerts}    Time {Clock(game.Elapsed)}";
 
@@ -87,6 +103,10 @@ public class HeistHUD : MonoBehaviour
         if (player.HoldProgress > 0f) text += $"  {Mathf.RoundToInt(player.HoldProgress * 100f)}%";
         prompt.text = HeistGameManager.IsOver ? "" : text ?? "";
     }
+
+    static string Slot(WeaponSystem w, WeaponSlot slot) => w.Active == slot
+        ? $"<color=#FFC857><b>[{(int)slot}] {slot}</b></color>"
+        : $"<color=#6C778A>{(int)slot} {slot}</color>";
 
     static string Clock(float seconds) => $"{(int)seconds / 60:00}:{(int)seconds % 60:00}";
 

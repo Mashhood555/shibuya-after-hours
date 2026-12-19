@@ -104,6 +104,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
         bool finisher = combo == 3;
         attackReadyAt = Time.time + (finisher ? 0.5f : 0.25f);
         player.Rig.PlayAttack(0.22f, combo == 2 ? -1f : 1f);
+        GameAudio.Play(Sfx.KnifeSlash, transform.position, finisher ? 1f : 0.7f);
         Sweep(aim, KnifeRange, KnifeArc, finisher ? 1.5f : 0.75f, false);
     }
 
@@ -111,6 +112,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
     {
         attackReadyAt = Time.time + 0.6f;
         player.Rig.PlayAttack(0.34f, 1f);
+        GameAudio.Play(Sfx.BatonSwing, transform.position, 0.8f);
         Sweep(aim, BatonRange, BatonArc, 1.5f, true);
     }
 
@@ -147,6 +149,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
         parryReadyAt = Time.time + ParryCooldown;
         player.FaceTowards(AimDirection(), 0.3f);
         player.Rig.PlayParry(ParryWindow);
+        GameAudio.Play(Sfx.BatonSwing, transform.position, 0.4f);
     }
 
     /// <summary>Called when a parry catches a guard strike.</summary>
@@ -154,6 +157,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
     {
         parryUntil = 0f;
         attackReadyAt = 0f; // counter immediately
+        GameAudio.Play(Sfx.BatonParry, transform.position);
         SoundRipple.Emit(transform.position, 2f, NoiseKind.Melee, gameObject);
         Impact(0.12f, 0.08f);
         guard.OpenForCounter();
@@ -166,6 +170,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
         if (guard == null) return false;
         player.FaceTowards(guard.transform.position - transform.position, 0.4f);
         player.Rig.PlayAttack(0.3f, 1f);
+        GameAudio.Play(Sfx.KnifeSlash, transform.position, 0.35f);
         guard.KnockOut();
         Impact(0.1f, 0.09f);
         return true;
@@ -189,6 +194,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
     {
         if (TaserCharges <= 0) return;
         TaserCharges--;
+        GameAudio.Play(Sfx.TaserSnap, transform.position);
         attackReadyAt = Time.time + 0.7f;
 
         // Forgiving cone: closest guard within a few degrees of the aim.
@@ -236,6 +242,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
         CombatFx.MuzzleFlash(muzzle, Suppressed ? 1.2f : 6f);
         CombatFx.Tracer(muzzle, end, new Color(1f, 0.85f, 0.55f, 0.9f));
         CombatFx.ShellEject(muzzle - direction * 0.15f, transform.right);
+        GameAudio.Play(Suppressed ? Sfx.PistolSuppressed : Sfx.PistolUnsuppressed, muzzle);
         SoundRipple.Emit(transform.position, Suppressed ? SuppressedNoise : UnsuppressedNoise, NoiseKind.Gunshot, gameObject);
         if (!Suppressed)
         {
@@ -249,6 +256,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
     {
         if (IsReloading || Magazine >= MagazineSize || Reserve <= 0) return;
         reloadDoneAt = Time.time + ReloadTime;
+        GameAudio.Play(Sfx.Reload, transform.position, 0.8f);
     }
 
     void FinishReload()
