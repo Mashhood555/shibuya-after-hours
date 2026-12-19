@@ -35,6 +35,11 @@ public class WeaponSystem : MonoBehaviour, IResettable
     public int Decoys => decoys;
     public bool Suppressed => !unsuppressed;
     public bool IsReloading => reloadDoneAt > 0f;
+    /// <summary>0..1 through the current reload.</summary>
+    public float ReloadProgress => IsReloading ? Mathf.Clamp01(1f - (reloadDoneAt - Time.time) / ReloadTime) : 0f;
+    /// <summary>When the last knife and decoy left the hand, for the viewmodel's left-hand gestures.</summary>
+    public float KnifeThrownAt { get; private set; } = -10f;
+    public float DecoyThrownAt { get; private set; } = -10f;
     public bool IsParrying => Active == WeaponSlot.Baton && Time.time < parryUntil;
 
     void Awake()
@@ -87,6 +92,17 @@ public class WeaponSystem : MonoBehaviour, IResettable
     Vector3 AimDirection() =>
         Vector3.ProjectOnPlane(player.ViewCamera.transform.forward, Vector3.up).normalized;
 
+    /// <summary>The crosshair ray, taken from the eyes so it stays true while the roll camera returns.</summary>
+    Ray AimRay
+    {
+        get
+        {
+            if (TacticalCamera.Instance != null) return TacticalCamera.Instance.AimRay;
+            Transform view = player.ViewCamera.transform;
+            return new Ray(view.position, view.forward);
+        }
+    }
+
     Vector3 Chest => transform.position + Vector3.up * (player.Height * 0.65f);
 
     void Attack()
@@ -105,12 +121,13 @@ public class WeaponSystem : MonoBehaviour, IResettable
     {
         if (knives <= 0) return;
         knives--;
-        Transform view = player.ViewCamera.transform;
+        Ray view = AimRay;
+        KnifeThrownAt = Time.time;
         attackReadyAt = Time.time + ThrowCooldown;
         knifeDrawnAt = Time.time + ThrowCooldown * 0.7f;
         player.Rig.PlayAttack(0.25f, 1f);
         GameAudio.Play(Sfx.KnifeSlash, transform.position, 0.8f);
-        ThrownKnife.Throw(this, view.position, view.forward);
+        ThrownKnife.Throw(this, view.origin, view.direction);
     }
 
     public void OnKnifeRecovered()
@@ -262,9 +279,9 @@ public class WeaponSystem : MonoBehaviour, IResettable
         attackReadyAt = Time.time + FireInterval;
 
         // The round goes exactly where the crosshair points.
-        Camera cam = player.ViewCamera;
-        Vector3 origin = cam.transform.position;
-        Vector3 direction = cam.transform.forward;
+        Ray ray = AimRay;
+        Vector3 origin = ray.origin;
+        Vector3 direction = ray.direction;
 
         Vector3 end = origin + direction * PistolRange;
         if (WorldQuery.FirstHit(origin, direction, PistolRange, transform, out RaycastHit hit))
@@ -311,10 +328,11 @@ public class WeaponSystem : MonoBehaviour, IResettable
     {
         if (decoys <= 0) return;
         float floor = transform.position.y + 0.08f;
-        if (!GameInput.TryAimPoint(player.ViewCamera, floor, out Vector3 target))
+        if (!GameInput.TryAimPoint(AimRay, floor, out Vector3 target))
             target = transform.position + transform.forward * 8f;
         Vector3 offset = Vector3.ClampMagnitude(new Vector3(target.x - transform.position.x, 0f, target.z - transform.position.z), DecoyRange);
         decoys--;
+        DecoyThrownAt = Time.time;
         DecoyBolt.Throw(Chest, new Vector3(transform.position.x, floor, transform.position.z) + offset);
     }
 
@@ -340,6 +358,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
         decoys = MaxDecoys;
         unsuppressed = false;
         reloadDoneAt = 0f;
+        KnifeThrownAt = DecoyThrownAt = -10f;
     }
 
     public void ResetState()

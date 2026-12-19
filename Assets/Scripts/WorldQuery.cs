@@ -22,6 +22,20 @@ public static class WorldQuery
         return best;
     }
 
+    /// <summary>How far a sphere can travel before meeting level geometry, or maxDistance if clear.</summary>
+    public static float SphereDistance(Vector3 origin, float radius, Vector3 direction, float maxDistance, Transform ignore = null)
+    {
+        int n = Physics.SphereCastNonAlloc(origin, radius, direction, Hits, maxDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        float best = maxDistance;
+        for (int i = 0; i < n; i++)
+        {
+            Collider c = Hits[i].collider;
+            if (IsCharacter(c) || (ignore != null && c.transform.IsChildOf(ignore))) continue;
+            best = Mathf.Min(best, Hits[i].distance);
+        }
+        return best;
+    }
+
     public static bool HasLineOfSight(Vector3 from, Vector3 to, Transform ignore = null)
     {
         Vector3 d = to - from;

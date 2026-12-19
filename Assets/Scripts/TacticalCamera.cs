@@ -3,7 +3,8 @@ using UnityEngine;
 
 /// <summary>
 /// First-person camera at the operator's eye height (follows the smoothed capsule through
-/// Standing, Crouching, Prone and Rolling) with mouse look. Also owns micro-shake and hit-stop.
+/// Standing, Crouching, Prone and Rolling) with mouse look. Only while rolling it pulls out behind
+/// the operator, so the floor roll can be seen. Also owns micro-shake, landing dip and hit-stop.
 /// </summary>
 [RequireComponent(typeof(Camera))]
 public class TacticalCamera : MonoBehaviour
@@ -14,13 +15,25 @@ public class TacticalCamera : MonoBehaviour
     [SerializeField] float fov = 72f;
     [SerializeField] float lookSensitivity = 0.11f;
 
-    float shake, pitch, eye, bobPhase, bobWeight, fovKick;
-    bool bodyHidden, lookReady;
+    [Header("Roll camera")]
+    [SerializeField] float rollDistance = 2.4f;
+    [SerializeField] float rollHeight = 1.35f;
+
+    const float PullOutTime = 0.12f, ReturnTime = 0.18f, ClipRadius = 0.2f;
+    const float HideBodyBelow = 0.3f; // blend weight at which the head goes back to shadows-only
+
+    float shake, pitch, eye, bobPhase, bobWeight, fovKick, pullOut, dip, dipSpeed;
+    bool lookReady;
+    bool? bodyHidden;
     Coroutine hitStop;
     Camera cam;
 
     public float Yaw { get; private set; }
     public FirstPersonViewmodel Viewmodel { get; private set; }
+    /// <summary>0 in first person, 1 fully pulled out for a roll.</summary>
+    public float ThirdPersonWeight => Mathf.SmoothStep(0f, 1f, pullOut);
+    /// <summary>Where the operator is aiming: from the eyes, even while the camera is pulled out.</summary>
+    public Ray AimRay => new Ray(target.transform.position + Vector3.up * eye, Quaternion.Euler(pitch, Yaw, 0f) * Vector3.forward);
 
     void Awake()
     {
@@ -47,7 +60,7 @@ public class TacticalCamera : MonoBehaviour
         if (target == null) return;
         shake = 0f;
         eye = target.EyeHeight;
-        bobWeight = fovKick = 0f;
+        bobWeight = fovKick = pullOut = dip = dipSpeed = 0f;
         LookAlong(target.transform.eulerAngles.y);
         transform.SetPositionAndRotation(target.transform.position + Vector3.up * eye, Quaternion.Euler(0f, Yaw, 0f));
     }
@@ -60,6 +73,9 @@ public class TacticalCamera : MonoBehaviour
     }
 
     public void Shake(float amount) => shake = Mathf.Max(shake, amount);
+
+    /// <summary>Soft knee-bend on touchdown, strength 0..1.</summary>
+    public void LandDip(float strength) => dipSpeed = -1.6f * strength;
 
     /// <summary>Briefly freezes game time to sell an impact.</summary>
     public void HitStop(float seconds)
@@ -105,12 +121,6 @@ public class TacticalCamera : MonoBehaviour
         }
         lookReady = playing && Cursor.lockState == CursorLockMode.Locked;
 
-        if (!bodyHidden)
-        {
-            bodyHidden = true;
-            target.Rig.SetFirstPerson(true);
-        }
-
         float dt = Time.unscaledDeltaTime;
         eye = Mathf.Lerp(eye, target.EyeHeight, 1f - Mathf.Exp(-(target.IsRolling ? 22f : 11f) * dt));
         shake = Mathf.MoveTowards(shake, 0f, dt * 0.6f);
@@ -126,7 +136,7 @@ public class TacticalCamera : MonoBehaviour
             case PlayerState.CrouchSprinting: cadence = 15f; lift = 0.045f; sway = 0.028f; fovAdd = 6f; break;
             case PlayerState.Prone: cadence = 4.5f; lift = 0.012f; sway = 0.045f; fovAdd = -6f; break;
         }
-        bool moving = speed > 0.3f && !target.IsRolling;
+        bool moving = speed > 0.3f && !target.IsRolling && !target.IsAirborne;
         if (!moving) fovAdd = Mathf.Min(fovAdd, 0f); // widening only while actually running
         bobWeight = Mathf.MoveTowards(bobWeight, moving ? 1f : 0f, dt * 6f);
         if (moving) bobPhase += cadence * Time.deltaTime;
@@ -134,22 +144,49 @@ public class TacticalCamera : MonoBehaviour
             * new Vector3(Mathf.Sin(bobPhase) * sway, Mathf.Abs(Mathf.Cos(bobPhase)) * lift, 0f) * bobWeight;
         float bank = Mathf.Sin(bobPhase) * sway * 30f * bobWeight;
 
-        // Roll: one full turn about the axis across the roll direction (pitch forward, bank sideways).
-        Quaternion tumble = Quaternion.identity;
         float progress = target.RollProgress;
-        if (progress >= 0f)
-        {
-            Vector3 local = Quaternion.Euler(0f, -Yaw, 0f) * target.RollDirection;
-            tumble = Quaternion.AngleAxis(360f * Mathf.SmoothStep(0f, 1f, progress), new Vector3(local.z, 0f, -local.x).normalized);
-            fovAdd = Mathf.Sin(progress * Mathf.PI) * 14f;
-        }
+        if (progress >= 0f) fovAdd = Mathf.Sin(progress * Mathf.PI) * 14f;
         fovKick = Mathf.Lerp(fovKick, fovAdd, 1f - Mathf.Exp(-12f * dt));
         cam.fieldOfView = fov + fovKick;
 
-        transform.SetPositionAndRotation(
-            target.transform.position + Vector3.up * eye + bob + Random.insideUnitSphere * shake * 0.15f,
-            Quaternion.Euler(pitch, Yaw, 0f) * tumble * Quaternion.Euler(0f, 0f, bank));
+        // Landing dip: a damped spring pushed down by LandDip.
+        float step = Mathf.Min(Time.deltaTime, 0.033f);
+        dipSpeed += (-170f * dip - 19f * dipSpeed) * step;
+        dip += dipSpeed * step;
 
-        Viewmodel.Tick(target, playing);
+        pullOut = Mathf.MoveTowards(pullOut, target.IsRolling ? 1f : 0f, dt / (target.IsRolling ? PullOutTime : ReturnTime));
+        float third = ThirdPersonWeight;
+        bool hide = third < HideBodyBelow;
+        if (bodyHidden != hide)
+        {
+            bodyHidden = hide;
+            target.Rig.SetFirstPerson(hide);
+        }
+
+        Vector3 feet = target.transform.position;
+        Vector3 position = feet + Vector3.up * (eye + dip) + bob;
+        Quaternion rotation = Quaternion.Euler(pitch, Yaw, 0f) * Quaternion.Euler(0f, 0f, bank);
+        if (third > 0f)
+        {
+            Vector3 behind = BehindPosition(feet);
+            Quaternion lookAtBody = Quaternion.LookRotation(feet + Vector3.up * 0.6f - behind);
+            position = Vector3.Lerp(position, behind, third);
+            rotation = Quaternion.Slerp(rotation, lookAtBody, third);
+        }
+        transform.SetPositionAndRotation(position + Random.insideUnitSphere * shake * 0.15f, rotation);
+
+        Viewmodel.Tick(target, playing && hide);
+    }
+
+    /// <summary>The roll viewpoint, pulled in short of any wall or ceiling between it and the operator.</summary>
+    Vector3 BehindPosition(Vector3 feet)
+    {
+        // Cast from just above the tucked body, which is inside the capsule and so never inside level geometry.
+        Vector3 pivot = feet + Vector3.up * Mathf.Min(0.7f, target.Height - ClipRadius);
+        Vector3 wanted = feet + Vector3.up * rollHeight - Quaternion.Euler(0f, Yaw, 0f) * Vector3.forward * rollDistance;
+        Vector3 offset = wanted - pivot;
+        float length = offset.magnitude;
+        Vector3 direction = offset / length;
+        return pivot + direction * WorldQuery.SphereDistance(pivot, ClipRadius, direction, length, target.transform);
     }
 }

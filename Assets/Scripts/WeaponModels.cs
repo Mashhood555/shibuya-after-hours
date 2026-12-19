@@ -14,6 +14,10 @@ public static class WeaponModels
 
     public static Transform Sword(Transform parent) => Imported(parent, "Crystal Sword", "Weapons/CrystalSword");
 
+    /// <summary>The imported Desert Eagle (with a "Muzzle" child), or null if it was never built.</summary>
+    public static Transform Pistol(Transform parent) =>
+        Resources.Load<GameObject>("Weapons/DesertEagle") != null ? Imported(parent, "Desert Eagle", "Weapons/DesertEagle") : null;
+
     // Prefabs built from the imported models, already aligned to +Z with the grip at the origin.
     static Transform Imported(Transform parent, string name, string path)
     {

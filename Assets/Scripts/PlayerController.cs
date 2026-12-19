@@ -3,7 +3,7 @@ using UnityEngine;
 public enum PlayerState { Standing, Sprinting, Crouching, CrouchSprinting, Prone, Dodging, Rolling }
 
 /// <summary>
-/// Camera-relative WASD locomotion, posture, dodge/roll, health and E-interaction.
+/// Camera-relative WASD locomotion, posture, jump, dodge/roll, health and E-interaction.
 /// The transform position is the operator's feet.
 /// </summary>
 [RequireComponent(typeof(CharacterController))]
@@ -13,10 +13,17 @@ public class PlayerController : MonoBehaviour, IResettable
 
     const float Radius = 0.3f, StandHeight = 1.8f, CrouchHeight = 1.2f, ProneHeight = 0.6f, RollHeight = 1f;
     const float RollDuration = 0.42f, InvulnerableTime = 0.28f, RollSpeed = 8.4f, RollCooldown = 0.55f, RollNoise = 2.2f;
+    // Jump: lighter gravity around the apex, heavier on the way down. Peaks near 0.7 m, too low to mount the display cases.
+    const float JumpSpeed = 4.4f, RiseGravity = 16f, ApexGravity = 10f, FallGravity = 21f, ApexSpeed = 1.2f;
+    const float JumpHeadroom = 0.35f, JumpNoise = 2f, GroundStick = -8f;
     public const int MaxHealth = 3;
 
     [SerializeField] Camera viewCamera;
     [SerializeField] WeaponSystem weapons;
+
+    [Header("Operator body")]
+    [SerializeField] GameObject operatorModel;
+    [SerializeField] RuntimeAnimatorController operatorAnimator;
 
     CharacterController controller;
     OperatorRig rig;
@@ -26,7 +33,7 @@ public class PlayerController : MonoBehaviour, IResettable
 
     Vector3 rollDirection, spawnPosition;
     Quaternion spawnRotation;
-    float rollTime = -1f, rollReadyAt, stepTimer, holdTime;
+    float rollTime = -1f, rollReadyAt, stepTimer, holdTime, verticalSpeed, airPeak;
     IInteractable focused;
 
     public PlayerState State { get; private set; }
@@ -35,6 +42,7 @@ public class PlayerController : MonoBehaviour, IResettable
     public bool IsRolling => rollTime >= 0f;
     public bool IsInvulnerable => IsRolling && rollTime < InvulnerableTime;
     public bool IsProne => State == PlayerState.Prone;
+    public bool IsAirborne { get; private set; }
     public float Height => controller.height;
     public float BodyRadius => Radius;
     public OperatorRig Rig => rig;
@@ -115,7 +123,7 @@ public class PlayerController : MonoBehaviour, IResettable
 
         rig = new GameObject("Operator Rig").AddComponent<OperatorRig>();
         rig.transform.SetParent(transform, false);
-        rig.Build(new Color(0.14f, 0.15f, 0.17f));
+        rig.Build(operatorModel, operatorAnimator);
 
         if (weapons == null) weapons = GetComponent<WeaponSystem>();
         if (weapons == null) weapons = gameObject.AddComponent<WeaponSystem>();
@@ -140,10 +148,11 @@ public class PlayerController : MonoBehaviour, IResettable
         }
 
         Vector3 move = CameraRelative(GameInput.Move);
-        if (!IsRolling)
+        if (!IsRolling && !IsAirborne)
         {
             HandlePostureInput();
             if (GameInput.RollPressed && move.sqrMagnitude > 0.01f && Time.time >= rollReadyAt) StartRoll(move.normalized);
+            else if (GameInput.JumpPressed) TryJump();
         }
 
         if (IsRolling) UpdateRoll();
@@ -211,10 +220,10 @@ public class PlayerController : MonoBehaviour, IResettable
         }
 
         Move(move * speed);
-        Noise = moving ? noise : 0f;
+        Noise = moving && !IsAirborne ? noise : 0f;
 
         stepTimer -= Time.deltaTime;
-        if (moving && stepTimer <= 0f)
+        if (moving && !IsAirborne && stepTimer <= 0f)
         {
             SoundRipple.Emit(transform.position, noise, NoiseKind.Footstep, gameObject);
             if (posture == Posture.Stand) GameAudio.Play(Sfx.Footstep, transform.position, sprint ? 0.9f : 0.55f);
@@ -223,13 +232,50 @@ public class PlayerController : MonoBehaviour, IResettable
         }
     }
 
+    /// <summary>Grounded jump. Not from prone, and not where there is no room to rise.</summary>
+    void TryJump()
+    {
+        if (posture == Posture.Prone || !controller.isGrounded || !Fits(StandHeight + JumpHeadroom)) return;
+        posture = Posture.Stand;
+        IsAirborne = true;
+        verticalSpeed = JumpSpeed;
+        airPeak = transform.position.y;
+        SoundRipple.Emit(transform.position, JumpNoise, NoiseKind.Footstep, gameObject);
+        GameAudio.Play(Sfx.CrouchRustle, transform.position, 0.6f);
+    }
+
     void Move(Vector3 planar)
     {
+        float dt = Time.deltaTime;
+        float vertical = GroundStick; // hugs stairs and ramps while walking
+        if (IsAirborne)
+        {
+            float gravity = Mathf.Abs(verticalSpeed) < ApexSpeed ? ApexGravity : verticalSpeed > 0f ? RiseGravity : FallGravity;
+            float next = verticalSpeed - gravity * dt;
+            vertical = (verticalSpeed + next) * 0.5f;
+            verticalSpeed = next;
+        }
+
         Vector3 before = transform.position;
-        controller.Move((planar + Vector3.down * 8f) * Time.deltaTime);
+        CollisionFlags flags = controller.Move((planar + Vector3.up * vertical) * dt);
         Vector3 delta = transform.position - before;
         delta.y = 0f;
-        PlanarVelocity = delta / Time.deltaTime;
+        PlanarVelocity = delta / dt;
+
+        if (!IsAirborne) return;
+        airPeak = Mathf.Max(airPeak, transform.position.y);
+        if ((flags & CollisionFlags.Above) != 0 && verticalSpeed > 0f) verticalSpeed = 0f;
+        if ((flags & CollisionFlags.Below) != 0 && verticalSpeed <= 0f) Land();
+    }
+
+    void Land()
+    {
+        IsAirborne = false;
+        verticalSpeed = 0f;
+        stepTimer = 0.3f;
+        GameAudio.Play(Sfx.Footstep, transform.position, 0.6f);
+        if (TacticalCamera.Instance != null)
+            TacticalCamera.Instance.LandDip(Mathf.Clamp01(0.4f + (airPeak - transform.position.y)));
     }
 
     void StartRoll(Vector3 direction)
@@ -324,6 +370,8 @@ public class PlayerController : MonoBehaviour, IResettable
     /// <summary>Moves the operator, bypassing CharacterController position caching.</summary>
     public void Teleport(Vector3 position)
     {
+        IsAirborne = false;
+        verticalSpeed = 0f;
         controller.enabled = false;
         transform.position = position;
         controller.enabled = true;

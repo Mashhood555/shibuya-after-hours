@@ -28,7 +28,8 @@ public static class GameInput
     public static bool Sprint => K != null && K.shiftKey.isPressed;
     public static bool CrouchPressed => Down(K?.cKey);
     public static bool PronePressed => Down(K?.zKey);
-    public static bool RollPressed => Down(K?.spaceKey);
+    public static bool JumpPressed => Down(K?.spaceKey);
+    public static bool RollPressed => Down(K?.leftCtrlKey);
     public static bool InteractPressed => Down(K?.eKey);
     public static bool InteractHeld => K != null && K.eKey.isPressed;
     public static bool ReloadPressed => Down(K?.rKey);
@@ -55,11 +56,9 @@ public static class GameInput
     }
 
     /// <summary>Crosshair ray projected onto the horizontal plane at the given height.</summary>
-    public static bool TryAimPoint(Camera cam, float height, out Vector3 point)
+    public static bool TryAimPoint(Ray ray, float height, out Vector3 point)
     {
         point = default;
-        if (cam == null) return false;
-        Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f));
         if (!new Plane(Vector3.up, new Vector3(0f, height, 0f)).Raycast(ray, out float t)) return false;
         point = ray.GetPoint(t);
         return true;

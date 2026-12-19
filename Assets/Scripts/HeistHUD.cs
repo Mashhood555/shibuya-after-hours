@@ -54,7 +54,7 @@ public class HeistHUD : MonoBehaviour
         var corner = new Vector2(1f, 0f);
         Backing(root, corner, new Vector2(-235f, 130f), new Vector2(420f, 200f));
         posture = Text(root, "Posture", corner, new Vector2(-235f, 155f), new Vector2(390f, 130f), 26f, TextAlignmentOptions.Center);
-        rollLabel = Text(root, "Roll Label", corner, new Vector2(-235f, 73f), new Vector2(360f, 30f), 20f, TextAlignmentOptions.Left);
+        rollLabel = Text(root, "Roll Label", corner, new Vector2(-235f, 73f), new Vector2(400f, 30f), 17f, TextAlignmentOptions.Left);
         Bar(root, "Roll Track", corner, new Vector2(-415f, 48f), new Color(1f, 1f, 1f, 0.15f));
         rollFill = Bar(root, "Roll Fill", corner, new Vector2(-415f, 48f), Color.white);
 
@@ -139,7 +139,7 @@ public class HeistHUD : MonoBehaviour
         float ready = player.RollReady;
         rollFill.rectTransform.sizeDelta = new Vector2(RollBarWidth * ready, 10f);
         rollFill.color = ready >= 1f ? new Color(0.36f, 0.95f, 0.6f) : new Color(1f, 0.62f, 0.25f);
-        rollLabel.text = ready >= 1f ? "[SPACE] ROLL READY" : "ROLL RECOVERING";
+        rollLabel.text = (ready >= 1f ? "[L-CTRL] ROLL READY" : "ROLL RECOVERING") + "   [SPACE] JUMP";
     }
 
     static TMP_Text Text(Transform parent, string name, Vector2 anchor, Vector2 position, Vector2 size, float fontSize, TextAlignmentOptions align)
@@ -170,7 +170,10 @@ public class HeistHUD : MonoBehaviour
             "\n" +
             $"{Slot(w, WeaponSlot.Knife)}   {Slot(w, WeaponSlot.Baton)}   {Slot(w, WeaponSlot.Sword)}   {Slot(w, WeaponSlot.Pistol)}\n" +
             $"Pistol {w.Magazine}/{w.Reserve}  {(w.Suppressed ? "Suppressed" : "<color=#FF8A4C>UNSUPPRESSED</color>")}{(w.IsReloading ? "  reloading" : "")}\n" +
-            $"Knives {w.Knives}/{WeaponSystem.MaxKnives}    [Q] Decoys {w.Decoys}/{WeaponSystem.MaxDecoys}";
+            (w.Active == WeaponSlot.Knife
+                ? $"[RMB] Throw Knife ({w.Knives}/{WeaponSystem.MaxKnives})"
+                : $"Knives {w.Knives}/{WeaponSystem.MaxKnives}") +
+            $"    [Q] Decoys {w.Decoys}/{WeaponSystem.MaxDecoys}";
         objective.text = (game.Phase == HeistPhase.Extract ? "Extract at the green rooftop elevator" : "Steal the Kurogane Data Core")
                          + $"    |    Alerts {game.Alerts}    Time {Clock(game.Elapsed)}";
 

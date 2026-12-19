@@ -3,12 +3,19 @@ using UnityEngine;
 public enum RigPosture { Stand, Crouch, Prone, Down }
 
 /// <summary>
-/// The player's primitive-built operator, posed procedurally from posture, speed, roll and attack timers.
-/// Guards use the rigged model and GuardVisual instead.
+/// The player's operator: a matte-charcoal instance of the rigged guard model (with skull mask, cyan/slate trim
+/// and tactical gear on its bones), driven by GuardAnimator. Posture, roll tuck and attacks are layered on the
+/// bones in LateUpdate, because the guard clips do not cover them.
 /// </summary>
 public class OperatorRig : MonoBehaviour
 {
-    Transform body, hips, torso, head, legL, legR, shinL, shinR, armL, armR, hand;
+    static readonly int SpeedId = Animator.StringToHash("Speed");
+    const float HipHeight = 0.9f, RunBlendSpeed = 6f;
+
+    Animator animator;
+    Transform body, spine, head, legL, legR, shinL, shinR, armL, armR, hand;
+    // Smoothed procedural offsets in degrees, added on top of the animated pose.
+    float lean, headTilt, thighL, thighR, kneeL, kneeR, armSwingL, armSwingR;
     readonly GameObject[] held = new GameObject[5];
     GameObject holsteredPistol, suppressor;
     Transform knife;
@@ -30,80 +37,162 @@ public class OperatorRig : MonoBehaviour
         foreach (var r in GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = mode;
     }
 
-    public void Build(Color uniform)
+    public void Build(GameObject model, RuntimeAnimatorController controller)
     {
-        var cloth = VisualKit.Lit(uniform, 0.1f);
-        var carrier = VisualKit.Lit(new Color(0.27f, 0.32f, 0.37f), 0.3f);
+        // body pivots at hip height so prone and roll rotate around the centre of mass.
+        body = VisualKit.Pivot(transform, "Body", new Vector3(0f, HipHeight, 0f));
+        if (model == null || controller == null)
+        {
+            Debug.LogError("OperatorRig: assign the operator model and animator on PlayerController.", this);
+            return;
+        }
+
+        var instance = Instantiate(model, body);
+        instance.name = "Operator Model";
+        instance.transform.SetLocalPositionAndRotation(new Vector3(0f, -HipHeight, 0f), Quaternion.identity);
+        Recolor(instance);
+
+        animator = instance.GetComponent<Animator>();
+        if (animator == null) animator = instance.AddComponent<Animator>();
+        animator.runtimeAnimatorController = controller;
+        animator.applyRootMotion = false;
+        // The bone offsets are additive, so the clips must rewrite the pose every frame.
+        animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+
+        spine = animator.GetBoneTransform(HumanBodyBones.Spine);
+        head = animator.GetBoneTransform(HumanBodyBones.Head);
+        legL = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+        legR = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+        shinL = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+        shinR = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+        armL = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm);
+        armR = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+        hand = animator.GetBoneTransform(HumanBodyBones.RightHand);
+
+        // The FBX does not spawn in a usable pose, so stand it in the idle clip before mounting gear on the bones.
+        animator.Update(0f);
         var dark = VisualKit.Lit(new Color(0.05f, 0.05f, 0.06f), 0.45f);
         var steel = VisualKit.Lit(new Color(0.55f, 0.57f, 0.6f), 0.7f, 0.9f);
-        var visor = VisualKit.Lit(new Color(0.02f, 0.04f, 0.06f), 0.92f, 0.5f);
-
-        // body pivots at hip height so prone and roll rotate around the centre of mass.
-        body = VisualKit.Pivot(transform, "Body", new Vector3(0f, 0.9f, 0f));
-        hips = VisualKit.Pivot(body, "Hips", Vector3.zero);
-        VisualKit.Part(PrimitiveType.Cube, hips, "Belt", new Vector3(0f, 0.02f, 0f), new Vector3(0.34f, 0.14f, 0.22f), dark);
-        torso = VisualKit.Pivot(hips, "Torso", new Vector3(0f, 0.08f, 0f));
-        VisualKit.Part(PrimitiveType.Cube, torso, "Chest", new Vector3(0f, 0.26f, 0f), new Vector3(0.38f, 0.5f, 0.22f), cloth);
-        VisualKit.Part(PrimitiveType.Cube, torso, "PlateCarrier", new Vector3(0f, 0.28f, 0f), new Vector3(0.42f, 0.36f, 0.3f), carrier);
-        for (int i = -1; i <= 1; i++)
-            VisualKit.Part(PrimitiveType.Cube, torso, "Pouch", new Vector3(i * 0.12f, 0.14f, 0.17f), new Vector3(0.09f, 0.12f, 0.06f), dark);
-
-        head = VisualKit.Pivot(torso, "Head", new Vector3(0f, 0.66f, 0f));
-        var skull = VisualKit.Part(PrimitiveType.Sphere, head, "Balaclava", Vector3.zero, new Vector3(0.27f, 0.3f, 0.27f),
-            VisualKit.Lit(Color.white, 0.05f));
-        skull.GetComponent<MeshFilter>().sharedMesh = VisualKit.FacingSphere();
-        skull.GetComponent<Renderer>().sharedMaterial.SetTexture("_BaseMap", SkullMaskTexture.Build());
-        VisualKit.Part(PrimitiveType.Cube, head, "Goggles", new Vector3(0f, 0.025f, 0.125f), new Vector3(0.2f, 0.065f, 0.04f), visor);
-        VisualKit.Part(PrimitiveType.Cube, head, "HeadsetBand", new Vector3(0f, 0.147f, 0f), new Vector3(0.17f, 0.022f, 0.045f), dark);
-        for (int s = -1; s <= 1; s += 2)
-            VisualKit.Part(PrimitiveType.Cylinder, head, "EarCup", new Vector3(s * 0.145f, 0f, 0f), new Vector3(0.1f, 0.025f, 0.1f), dark)
-                .localRotation = Quaternion.Euler(0f, 0f, 90f);
-        VisualKit.Part(PrimitiveType.Cube, head, "Mic", new Vector3(-0.11f, -0.07f, 0.11f), new Vector3(0.02f, 0.02f, 0.12f), dark);
-
-        legL = Leg(-0.11f, cloth, dark, out shinL);
-        legR = Leg(0.11f, cloth, dark, out shinR);
-        armL = Arm(-0.27f, cloth, dark, out _);
-        armR = Arm(0.27f, cloth, dark, out hand);
-
+        BuildGear(dark);
         BuildWeapons(steel, dark);
     }
 
-    Transform Leg(float x, Material cloth, Material dark, out Transform shin)
+    static void Recolor(GameObject instance)
     {
-        var thigh = VisualKit.Pivot(hips, "Leg", new Vector3(x, 0f, 0f));
-        VisualKit.Part(PrimitiveType.Cube, thigh, "Thigh", new Vector3(0f, -0.22f, 0f), new Vector3(0.15f, 0.44f, 0.17f), cloth);
-        shin = VisualKit.Pivot(thigh, "Shin", new Vector3(0f, -0.44f, 0f));
-        VisualKit.Part(PrimitiveType.Cube, shin, "Calf", new Vector3(0f, -0.21f, 0f), new Vector3(0.13f, 0.42f, 0.15f), cloth);
-        VisualKit.Part(PrimitiveType.Cube, shin, "KneePad", new Vector3(0f, -0.01f, 0.09f), new Vector3(0.15f, 0.13f, 0.06f), dark);
-        VisualKit.Part(PrimitiveType.Cube, shin, "Boot", new Vector3(0f, -0.42f, 0.04f), new Vector3(0.15f, 0.1f, 0.26f), dark);
-        return thigh;
+        foreach (var r in instance.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            r.updateWhenOffscreen = true; // the tumble leaves the bind-pose bounds
+            var materials = r.materials; // per-instance copies, so guards keep their own look
+            foreach (var m in materials)
+            {
+                // Flat obsidian cloth: the guard's colour map reads brown under the warm track lights. The normal map stays.
+                m.SetTexture("_BaseMap", null);
+                m.SetColor("_BaseColor", new Color(0.075f, 0.08f, 0.095f));
+                m.SetFloat("_Smoothness", 0.12f);
+                m.SetFloat("_Metallic", 0f);
+                m.SetColor("_EmissionColor", Color.black);
+                m.DisableKeyword("_EMISSION");
+            }
+            r.materials = materials;
+        }
     }
 
-    Transform Arm(float x, Material cloth, Material glove, out Transform handPivot)
+    // A rig-aligned, world-scale mount on a bone (bones carry the FBX import scale).
+    Transform Mount(Transform bone, string name, Vector3 offset)
     {
-        var arm = VisualKit.Pivot(torso, "Arm", new Vector3(x, 0.46f, 0f));
-        VisualKit.Part(PrimitiveType.Cube, arm, "Sleeve", new Vector3(0f, -0.27f, 0f), new Vector3(0.11f, 0.54f, 0.12f), cloth);
-        handPivot = VisualKit.Pivot(arm, "Hand", new Vector3(0f, -0.57f, 0f));
-        VisualKit.Part(PrimitiveType.Cube, handPivot, "Glove", Vector3.zero, new Vector3(0.1f, 0.1f, 0.11f), glove);
-        return arm;
+        var mount = new GameObject(name).transform;
+        mount.SetPositionAndRotation(bone.position + transform.TransformDirection(offset), transform.rotation);
+        Vector3 s = bone.lossyScale;
+        mount.localScale = new Vector3(1f / s.x, 1f / s.y, 1f / s.z);
+        mount.SetParent(bone, true);
+        return mount;
     }
 
-    // Weapon meshes extend along -Y from the hand, i.e. forward when the arm is raised.
+    static Transform Box(Transform parent, string name, Vector3 position, Vector3 size, Material mat) =>
+        VisualKit.Part(PrimitiveType.Cube, parent, name, position, size, mat);
+
+    void BuildGear(Material dark)
+    {
+        var slate = VisualKit.Lit(new Color(0.11f, 0.14f, 0.17f), 0.12f);
+        var cyan = VisualKit.Lit(new Color(0.1f, 0.75f, 0.85f), 0.5f, 0f, new Color(0.05f, 0.7f, 0.85f));
+        var visor = VisualKit.Lit(new Color(0.02f, 0.04f, 0.06f), 0.92f, 0.5f);
+
+        var face = Mount(head, "HeadGear", new Vector3(0f, 0.09f, 0.025f));
+        var skull = VisualKit.Part(PrimitiveType.Sphere, face, "Balaclava", Vector3.zero, new Vector3(0.235f, 0.285f, 0.29f),
+            VisualKit.Lit(Color.white, 0.05f));
+        skull.GetComponent<MeshFilter>().sharedMesh = VisualKit.FacingSphere();
+        skull.GetComponent<Renderer>().sharedMaterial.SetTexture("_BaseMap", SkullMaskTexture.Build());
+        Box(face, "Goggles", new Vector3(0f, 0.025f, 0.137f), new Vector3(0.17f, 0.055f, 0.035f), visor);
+        Box(face, "VisorAccent", new Vector3(0f, 0.058f, 0.144f), new Vector3(0.165f, 0.01f, 0.025f),
+            VisualKit.Lit(new Color(0.9f, 0.9f, 0.86f), 0.4f, 0f, new Color(0.12f, 0.12f, 0.11f)));
+        Box(face, "HeadsetBand", new Vector3(0f, 0.135f, 0f), new Vector3(0.15f, 0.018f, 0.04f), dark);
+        for (int s = -1; s <= 1; s += 2)
+            VisualKit.Part(PrimitiveType.Cylinder, face, "EarCup", new Vector3(s * 0.112f, 0f, 0f), new Vector3(0.065f, 0.018f, 0.065f), dark)
+                .localRotation = Quaternion.Euler(0f, 0f, 90f);
+        Box(face, "Mic", new Vector3(-0.095f, -0.065f, 0.095f), new Vector3(0.015f, 0.015f, 0.09f), dark);
+
+        var chest = Mount(spine, "ChestGear", new Vector3(0f, 0.24f, -0.005f));
+        Box(chest, "PlateCarrier", Vector3.zero, new Vector3(0.31f, 0.3f, 0.31f), slate);
+        for (int i = -1; i <= 1; i++)
+            Box(chest, "Pouch", new Vector3(i * 0.095f, -0.1f, 0.17f), new Vector3(0.075f, 0.1f, 0.045f), dark);
+        for (int z = -1; z <= 1; z += 2) // front and back, the back is what the roll camera sees
+            Box(chest, "CarrierTrim", new Vector3(0f, 0.1f, z * 0.157f), new Vector3(0.22f, 0.016f, 0.006f), cyan);
+
+        foreach (var shin in new[] { shinL, shinR })
+        {
+            var knee = Mount(shin, "KneeGear", new Vector3(0f, 0.035f, 0.065f));
+            Box(knee, "KneePad", Vector3.zero, new Vector3(0.11f, 0.11f, 0.045f), slate);
+            Box(knee, "KneeTrim", new Vector3(0f, 0.03f, 0.025f), new Vector3(0.085f, 0.01f, 0.006f), cyan);
+        }
+
+        ArmBand(HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand, cyan);
+        ArmBand(HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand, cyan);
+    }
+
+    // Aligned to the forearm itself, so it sits right whatever pose the model spawns in.
+    void ArmBand(HumanBodyBones elbow, HumanBodyBones wrist, Material mat)
+    {
+        Transform arm = animator.GetBoneTransform(elbow);
+        Vector3 along = animator.GetBoneTransform(wrist).position - arm.position;
+        var mount = Mount(arm, "ArmGear", Vector3.zero);
+        mount.SetPositionAndRotation(arm.position + along * 0.55f, Quaternion.FromToRotation(Vector3.up, along.normalized));
+        VisualKit.Part(PrimitiveType.Cylinder, mount, "ArmBand", Vector3.zero, new Vector3(0.085f, 0.012f, 0.085f), mat);
+    }
+
+    // Weapon meshes extend along +Z from the grip.
     void BuildWeapons(Material steel, Material dark)
     {
+        Vector3 s = hand.lossyScale;
         for (int slot = 1; slot <= 4; slot++)
-            held[slot] = VisualKit.Pivot(hand, "Weapon" + slot, Vector3.zero).gameObject;
+        {
+            var grip = VisualKit.Pivot(hand, "Weapon" + slot, new Vector3(0f, 0.08f / s.y, 0.02f / s.z));
+            grip.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            grip.localScale = new Vector3(1f / s.x, 1f / s.y, 1f / s.z);
+            held[slot] = grip.gameObject;
+        }
 
         knife = WeaponModels.Knife(held[1].transform);
-        knife.localRotation = Quaternion.Euler(90f, 0f, 0f);
-        WeaponModels.Baton(held[2].transform).localRotation = Quaternion.Euler(90f, 0f, 0f);
-        WeaponModels.Sword(held[3].transform).localRotation = Quaternion.Euler(90f, 0f, 0f);
-        VisualKit.Part(PrimitiveType.Cube, held[4].transform, "Slide", new Vector3(0f, -0.13f, 0.03f), new Vector3(0.06f, 0.2f, 0.08f), dark);
-        suppressor = VisualKit.Part(PrimitiveType.Cylinder, held[4].transform, "Suppressor", new Vector3(0f, -0.31f, 0.04f), new Vector3(0.055f, 0.08f, 0.055f), steel).gameObject;
+        WeaponModels.Baton(held[2].transform);
+        WeaponModels.Sword(held[3].transform);
+        Transform pistol = WeaponModels.Pistol(held[4].transform);
+        Vector3 can = new Vector3(0f, 0.04f, 0.31f);
+        if (pistol != null) can = pistol.Find("Muzzle").localPosition + Vector3.forward * 0.08f;
+        else Box(held[4].transform, "Slide", new Vector3(0f, 0.03f, 0.13f), new Vector3(0.06f, 0.08f, 0.2f), dark);
+        var silencer = VisualKit.Part(PrimitiveType.Cylinder, held[4].transform, "Suppressor", can, new Vector3(0.042f, 0.08f, 0.042f), dark);
+        silencer.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        suppressor = silencer.gameObject;
 
         // Hip holster stays on the right thigh; the pistol shows in it unless drawn.
-        VisualKit.Part(PrimitiveType.Cube, legR, "Holster", new Vector3(0.1f, -0.14f, 0f), new Vector3(0.06f, 0.2f, 0.12f), dark);
-        holsteredPistol = VisualKit.Part(PrimitiveType.Cube, legR, "HolsteredGrip", new Vector3(0.11f, -0.01f, -0.03f), new Vector3(0.05f, 0.1f, 0.07f), steel).gameObject;
+        var thigh = Mount(legR, "HolsterMount", Vector3.zero);
+        Box(thigh, "Holster", new Vector3(0.095f, -0.14f, 0f), new Vector3(0.06f, 0.2f, 0.12f), dark);
+        Transform holstered = WeaponModels.Pistol(thigh);
+        if (holstered != null)
+        {
+            holstered.localPosition = new Vector3(0.13f, -0.02f, 0f);
+            holstered.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            holsteredPistol = holstered.gameObject;
+        }
+        else holsteredPistol = Box(thigh, "HolsteredGrip", new Vector3(0.105f, -0.01f, -0.03f), new Vector3(0.05f, 0.1f, 0.07f), steel).gameObject;
     }
 
     public void SetWeapon(int slot)
@@ -117,7 +206,15 @@ public class OperatorRig : MonoBehaviour
 
     public void SetSuppressor(bool on) { if (suppressor != null) suppressor.SetActive(on); }
 
-    public void SetPose(RigPosture newPosture, float planarSpeed) { posture = newPosture; speed = planarSpeed; }
+    public void SetPose(RigPosture newPosture, float planarSpeed)
+    {
+        posture = newPosture;
+        speed = planarSpeed;
+        if (animator == null) return;
+        // Set from Update so the Animator sees it this frame. A roll plays Run under the tuck.
+        if (rollProgress >= 0f) animator.SetFloat(SpeedId, RunBlendSpeed);
+        else animator.SetFloat(SpeedId, posture == RigPosture.Prone ? 0f : planarSpeed, 0.1f, Time.deltaTime);
+    }
 
     /// <summary>progress 0..1 during a shoulder roll, negative when not rolling.</summary>
     public void SetRoll(float progress, bool backward) { rollProgress = progress; rollSign = backward ? -1f : 1f; }
@@ -126,71 +223,101 @@ public class OperatorRig : MonoBehaviour
 
     public void PlayParry(float duration) => parryTime = duration;
 
-    public void Snap() { rollProgress = -1f; attackTime = parryTime = 0f; posture = RigPosture.Stand; speed = 0f; Animate(100f); }
-
-    void LateUpdate() => Animate(Time.deltaTime);
-
-    void Animate(float dt)
+    public void Snap()
     {
-        if (body == null) return;
+        rollProgress = -1f;
+        attackTime = parryTime = 0f;
+        posture = RigPosture.Stand;
+        speed = 0f;
+        lean = headTilt = thighL = thighR = kneeL = kneeR = armSwingL = armSwingR = 0f;
+        if (body != null) body.SetLocalPositionAndRotation(new Vector3(0f, HipHeight, 0f), Quaternion.identity);
+    }
+
+    // Runs after the Animator has written this frame's pose.
+    void LateUpdate()
+    {
+        if (animator == null) return;
+        float dt = Time.deltaTime;
         attackTime = Mathf.Max(0f, attackTime - dt);
         parryTime = Mathf.Max(0f, parryTime - dt);
-        walkPhase += dt * speed * 2.6f;
-        float k = 1f - Mathf.Exp(-14f * dt);
-        float swing = Mathf.Sin(walkPhase) * Mathf.Clamp01(speed / 4f);
+        if (rollProgress >= 0f) Tumble();
+        else Settle(dt);
+        ApplyBones();
+    }
 
-        float height = 0.9f, pitch = 0f, lean = speed > 5f ? 18f : 3f, headTilt = 0f;
-        float thighL = swing * 40f, thighR = -swing * 40f, kneeL = Mathf.Max(0f, -swing) * 45f, kneeR = Mathf.Max(0f, swing) * 45f;
-        float armLx = -swing * 35f, armRx = -55f;
+    // Tucked forward (or backward) shoulder roll: a full turn about a slightly tilted axis.
+    void Tumble()
+    {
+        float tuck = Mathf.Sin(rollProgress * Mathf.PI);
+        body.localPosition = new Vector3(0f, Mathf.Lerp(0.8f, 0.42f, tuck), 0f);
+        body.localRotation = Quaternion.AngleAxis(360f * rollProgress * rollSign, new Vector3(1f, 0f, -0.25f).normalized);
+        lean = 55f * tuck;
+        headTilt = 35f * tuck;
+        thighL = thighR = -85f * tuck;
+        kneeL = kneeR = 105f * tuck;
+        armSwingL = armSwingR = -60f * tuck;
+    }
+
+    void Settle(float dt)
+    {
+        walkPhase += dt * speed * 2.6f;
+        float swing = Mathf.Sin(walkPhase) * Mathf.Clamp01(speed / 4f);
+        // Upright locomotion comes from the clips; only the other postures need offsets.
+        float height = HipHeight, pitch = 0f, toLean = speed > 5f ? 8f : 0f, toHead = 0f;
+        float toThighL = 0f, toThighR = 0f, toKneeL = 0f, toKneeR = 0f, toArmL = 0f, toArmR = 0f;
 
         switch (posture)
         {
             case RigPosture.Crouch:
-                height = 0.55f; lean = 28f; headTilt = -20f;
-                thighL = -70f + swing * 30f; thighR = -45f - swing * 30f; kneeL = 100f; kneeR = 95f;
+                height = 0.55f; toLean = 28f; toHead = -20f;
+                toThighL = -70f; toThighR = -45f; toKneeL = 100f; toKneeR = 95f;
                 break;
             case RigPosture.Prone:
-                height = 0.2f; pitch = 90f; lean = -6f; headTilt = -70f;
-                thighL = swing * 18f; thighR = -swing * 18f; kneeL = kneeR = 6f;
-                armLx = -165f + swing * 20f; armRx = -165f - swing * 20f;
+                height = 0.2f; pitch = 90f; toLean = -6f; toHead = -55f;
+                toThighL = swing * 18f; toThighR = -swing * 18f; toKneeL = toKneeR = 6f;
+                toArmL = -160f + swing * 20f; toArmR = -160f - swing * 20f;
                 break;
             case RigPosture.Down:
-                height = 0.18f; pitch = -90f; lean = 0f; thighL = -8f; thighR = 6f; kneeL = 10f; kneeR = 4f; armLx = -20f; armRx = 12f;
+                height = 0.18f; pitch = -90f;
                 break;
         }
 
-        if (rollProgress >= 0f)
-        {
-            // Tucked forward (or backward) shoulder roll: a full turn about a slightly tilted axis.
-            float tuck = Mathf.Sin(rollProgress * Mathf.PI);
-            body.localPosition = new Vector3(0f, Mathf.Lerp(0.8f, 0.42f, tuck), 0f);
-            body.localRotation = Quaternion.AngleAxis(360f * rollProgress * rollSign, new Vector3(1f, 0f, -0.25f).normalized);
-            torso.localRotation = Quaternion.Euler(50f * tuck, 0f, 0f);
-            legL.localRotation = legR.localRotation = Quaternion.Euler(-100f * tuck, 0f, 0f);
-            shinL.localRotation = shinR.localRotation = Quaternion.Euler(120f * tuck, 0f, 0f);
-            armL.localRotation = armR.localRotation = Quaternion.Euler(-70f * tuck, 0f, 0f);
-            return;
-        }
+        float k = 1f - Mathf.Exp(-14f * dt);
+        body.localPosition = Vector3.Lerp(body.localPosition, new Vector3(0f, height, 0f), k);
+        body.localRotation = Quaternion.Slerp(body.localRotation, Quaternion.Euler(pitch, 0f, 0f), k);
+        lean = Mathf.Lerp(lean, toLean, k);
+        headTilt = Mathf.Lerp(headTilt, toHead, k);
+        thighL = Mathf.Lerp(thighL, toThighL, k);
+        thighR = Mathf.Lerp(thighR, toThighR, k);
+        kneeL = Mathf.Lerp(kneeL, toKneeL, k);
+        kneeR = Mathf.Lerp(kneeR, toKneeR, k);
+        armSwingL = Mathf.Lerp(armSwingL, toArmL, k);
+        armSwingR = Mathf.Lerp(armSwingR, toArmR, k);
+    }
 
-        var armRight = Quaternion.Euler(armRx, 0f, 0f);
+    void ApplyBones()
+    {
+        // Parents first, so children inherit them.
+        Bend(spine, lean);
+        Bend(head, headTilt);
+        Bend(legL, thighL);
+        Bend(legR, thighR);
+        Bend(shinL, kneeL);
+        Bend(shinR, kneeR);
+        Bend(armL, armSwingL);
+
+        float raise = armSwingR, sweep = 0f;
         if (attackTime > 0f)
         {
             float a = 1f - attackTime / attackDuration;
-            armRight = attackSide == 0f
-                ? Quaternion.Euler(Mathf.Lerp(-175f, -20f, a), 0f, 0f) // overhead cleave
-                : Quaternion.Euler(-90f, Mathf.Lerp(70f, -70f, a) * attackSide, 0f);
+            if (attackSide == 0f) raise = Mathf.Lerp(-160f, -20f, a); // overhead cleave
+            else { raise = -75f; sweep = Mathf.Lerp(70f, -70f, a) * attackSide; }
         }
-        else if (parryTime > 0f) armRight = Quaternion.Euler(-100f, -55f, 0f);
-
-        body.localPosition = Vector3.Lerp(body.localPosition, new Vector3(0f, height, 0f), k);
-        body.localRotation = Quaternion.Slerp(body.localRotation, Quaternion.Euler(pitch, 0f, 0f), k);
-        torso.localRotation = Quaternion.Slerp(torso.localRotation, Quaternion.Euler(lean, 0f, 0f), k);
-        head.localRotation = Quaternion.Slerp(head.localRotation, Quaternion.Euler(headTilt, 0f, 0f), k);
-        legL.localRotation = Quaternion.Slerp(legL.localRotation, Quaternion.Euler(thighL, 0f, 0f), k);
-        legR.localRotation = Quaternion.Slerp(legR.localRotation, Quaternion.Euler(thighR, 0f, 0f), k);
-        shinL.localRotation = Quaternion.Slerp(shinL.localRotation, Quaternion.Euler(kneeL, 0f, 0f), k);
-        shinR.localRotation = Quaternion.Slerp(shinR.localRotation, Quaternion.Euler(kneeR, 0f, 0f), k);
-        armL.localRotation = Quaternion.Slerp(armL.localRotation, Quaternion.Euler(armLx, 0f, 0f), k);
-        armR.localRotation = attackTime > 0f ? armRight : Quaternion.Slerp(armR.localRotation, armRight, k);
+        else if (parryTime > 0f) { raise = -90f; sweep = -55f; }
+        Bend(armR, raise);
+        if (sweep != 0f) armR.rotation = Quaternion.AngleAxis(sweep, body.up) * armR.rotation;
     }
+
+    // Positive degrees pitch the bone about the operator's right axis (tumbling with the body).
+    void Bend(Transform bone, float degrees) => bone.rotation = Quaternion.AngleAxis(degrees, body.right) * bone.rotation;
 }
