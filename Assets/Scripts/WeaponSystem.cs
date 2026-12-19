@@ -20,17 +20,22 @@ public class WeaponSystem : MonoBehaviour, IResettable
     int combo;
 
     public WeaponSlot Active { get; private set; } = WeaponSlot.Knife;
-    public int Magazine { get; private set; } = MagazineSize;
-    public int Reserve { get; private set; } = StartReserve;
-    public int TaserCharges { get; private set; } = MaxTaserCharges;
-    public int Decoys { get; private set; } = MaxDecoys;
-    public bool Suppressed { get; private set; } = true;
+    // Plain fields (not auto-properties) so the counts survive a script reload during Play Mode.
+    int magazine = MagazineSize, reserve = StartReserve, taserCharges = MaxTaserCharges, decoys = MaxDecoys;
+    bool unsuppressed;
+
+    public int Magazine => magazine;
+    public int Reserve => reserve;
+    public int TaserCharges => taserCharges;
+    public int Decoys => decoys;
+    public bool Suppressed => !unsuppressed;
     public bool IsReloading => reloadDoneAt > 0f;
     public bool IsParrying => Active == WeaponSlot.Baton && Time.time < parryUntil;
 
     void Awake()
     {
         player = GetComponent<PlayerController>();
+        Refill();
         Registry.Add(this);
     }
 
@@ -52,7 +57,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
         if (GameInput.DecoyPressed) ThrowDecoy();
         if (GameInput.SuppressorPressed && Active == WeaponSlot.Pistol)
         {
-            Suppressed = !Suppressed;
+            unsuppressed = !unsuppressed;
             player.Rig.SetSuppressor(Suppressed);
         }
         if (GameInput.ReloadPressed && Active == WeaponSlot.Pistol) StartReload();
@@ -73,6 +78,9 @@ public class WeaponSystem : MonoBehaviour, IResettable
     /// <summary>Horizontal direction from the operator to the cursor.</summary>
     Vector3 AimDirection()
     {
+        if (TacticalCamera.IsFirstPerson)
+            return Vector3.ProjectOnPlane(player.ViewCamera.transform.forward, Vector3.up).normalized;
+
         if (GameInput.TryAimPoint(player.ViewCamera, transform.position.y + 1f, out Vector3 point))
         {
             Vector3 d = point - transform.position;
@@ -192,8 +200,8 @@ public class WeaponSystem : MonoBehaviour, IResettable
 
     void FireTaser(Vector3 aim)
     {
-        if (TaserCharges <= 0) return;
-        TaserCharges--;
+        if (taserCharges <= 0) return;
+        taserCharges--;
         GameAudio.Play(Sfx.TaserSnap, transform.position);
         attackReadyAt = Time.time + 0.7f;
 
@@ -207,7 +215,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
             if (dist <= best) { best = dist; target = guard; }
         }
 
-        Vector3 muzzle = player.Rig.MuzzlePosition;
+        Vector3 muzzle = Muzzle;
         Vector3 end = target != null ? target.Center
             : muzzle + aim * WorldQuery.WallDistance(muzzle, aim, TaserRange, transform);
         CombatFx.Tracer(muzzle, end, new Color(0.45f, 0.8f, 1f, 1f), 0.12f);
@@ -219,15 +227,21 @@ public class WeaponSystem : MonoBehaviour, IResettable
     void FirePistol(Vector3 aim)
     {
         if (IsReloading) return;
-        if (Magazine <= 0) { StartReload(); return; }
-        Magazine--;
+        if (magazine <= 0) { StartReload(); return; }
+        magazine--;
         attackReadyAt = Time.time + FireInterval;
 
         Vector3 origin = Chest;
         Vector3 direction = aim;
-        // Pointing the cursor at a target (e.g. a high camera) aims straight at it.
         Camera cam = player.ViewCamera;
-        if (cam != null && WorldQuery.FirstHit(cam.transform.position, cam.ScreenPointToRay(GameInput.PointerPosition).direction, 60f, transform, out RaycastHit under)
+        if (TacticalCamera.IsFirstPerson)
+        {
+            // The round goes exactly where the crosshair points.
+            origin = cam.transform.position;
+            direction = cam.transform.forward;
+        }
+        // In 3/4, pointing the cursor at a target (e.g. a high camera) aims straight at it.
+        else if (cam != null && WorldQuery.FirstHit(cam.transform.position, cam.ScreenPointToRay(GameInput.PointerPosition).direction, 60f, transform, out RaycastHit under)
             && under.collider.GetComponentInParent<IShootable>() != null)
             direction = (under.collider.bounds.center - origin).normalized;
 
@@ -238,7 +252,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
             hit.collider.GetComponentInParent<IShootable>()?.OnShot(Suppressed, transform.position);
         }
 
-        Vector3 muzzle = player.Rig.MuzzlePosition;
+        Vector3 muzzle = Muzzle;
         CombatFx.MuzzleFlash(muzzle, Suppressed ? 1.2f : 6f);
         CombatFx.Tracer(muzzle, end, new Color(1f, 0.85f, 0.55f, 0.9f));
         CombatFx.ShellEject(muzzle - direction * 0.15f, transform.right);
@@ -252,9 +266,13 @@ public class WeaponSystem : MonoBehaviour, IResettable
         if (TacticalCamera.Instance != null) TacticalCamera.Instance.Shake(Suppressed ? 0.05f : 0.12f);
     }
 
+    /// <summary>Where tracers and flashes start: the visible weapon in either view.</summary>
+    Vector3 Muzzle => TacticalCamera.IsFirstPerson && TacticalCamera.Instance.Viewmodel != null
+        ? TacticalCamera.Instance.Viewmodel.MuzzlePosition : player.Rig.MuzzlePosition;
+
     void StartReload()
     {
-        if (IsReloading || Magazine >= MagazineSize || Reserve <= 0) return;
+        if (IsReloading || magazine >= MagazineSize || reserve <= 0) return;
         reloadDoneAt = Time.time + ReloadTime;
         GameAudio.Play(Sfx.Reload, transform.position, 0.8f);
     }
@@ -262,28 +280,28 @@ public class WeaponSystem : MonoBehaviour, IResettable
     void FinishReload()
     {
         if (!IsReloading || Time.time < reloadDoneAt) return;
-        int loaded = Mathf.Min(MagazineSize - Magazine, Reserve);
-        Magazine += loaded;
-        Reserve -= loaded;
+        int loaded = Mathf.Min(MagazineSize - magazine, reserve);
+        magazine += loaded;
+        reserve -= loaded;
         reloadDoneAt = 0f;
     }
 
     void ThrowDecoy()
     {
-        if (Decoys <= 0) return;
+        if (decoys <= 0) return;
         float floor = transform.position.y + 0.08f;
         if (!GameInput.TryAimPoint(player.ViewCamera, floor, out Vector3 target))
-            target = transform.position + transform.forward * 5f;
+            target = transform.position + transform.forward * (TacticalCamera.IsFirstPerson ? 8f : 5f);
         Vector3 offset = Vector3.ClampMagnitude(new Vector3(target.x - transform.position.x, 0f, target.z - transform.position.z), DecoyRange);
-        Decoys--;
+        decoys--;
         player.FaceTowards(offset, 0.3f);
         DecoyBolt.Throw(Chest, new Vector3(transform.position.x, floor, transform.position.z) + offset);
     }
 
     void Recharge()
     {
-        if (TaserCharges < MaxTaserCharges && (taserTimer += Time.deltaTime) >= TaserRecharge) { TaserCharges++; taserTimer = 0f; }
-        if (Decoys < MaxDecoys && (decoyTimer += Time.deltaTime) >= DecoyRecharge) { Decoys++; decoyTimer = 0f; }
+        if (taserCharges < MaxTaserCharges && (taserTimer += Time.deltaTime) >= TaserRecharge) { taserCharges++; taserTimer = 0f; }
+        if (decoys < MaxDecoys && (decoyTimer += Time.deltaTime) >= DecoyRecharge) { decoys++; decoyTimer = 0f; }
     }
 
     static void Impact(float shake, float hitStop)
@@ -293,13 +311,20 @@ public class WeaponSystem : MonoBehaviour, IResettable
         if (hitStop > 0f) TacticalCamera.Instance.HitStop(hitStop);
     }
 
+    /// <summary>Full loadout: 6/6 suppressed pistol, 2 taser charges, 3 decoys.</summary>
+    void Refill()
+    {
+        magazine = MagazineSize;
+        reserve = StartReserve;
+        taserCharges = MaxTaserCharges;
+        decoys = MaxDecoys;
+        unsuppressed = false;
+        reloadDoneAt = 0f;
+    }
+
     public void ResetState()
     {
-        Magazine = MagazineSize;
-        Reserve = StartReserve;
-        TaserCharges = MaxTaserCharges;
-        Decoys = MaxDecoys;
-        Suppressed = true;
+        Refill();
         attackReadyAt = comboExpiresAt = parryReadyAt = taserTimer = decoyTimer = 0f;
         Select(WeaponSlot.Knife);
     }

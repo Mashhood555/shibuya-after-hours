@@ -12,6 +12,19 @@ public class HeistGameManager : MonoBehaviour
     [SerializeField] DataCore dataCore;
     [SerializeField] ExtractionZone extraction;
     [SerializeField] HeistHUD hud;
+    [Header("Linked security nodes (any two drop the core shield)")]
+    [SerializeField] BreakerBox breaker;
+    [SerializeField] LaserTerminal laserTerminal;
+    [SerializeField] SecurityRelay ventRelay;
+    [SerializeField] SecuritySystem security;
+
+    public const int NodesRequired = 2;
+    public bool BreakerDone => breaker != null && breaker.Tripped;
+    public bool LaserDone => laserTerminal != null && laserTerminal.Hacked;
+    public bool VentDone => ventRelay != null && ventRelay.Hacked;
+    public int NodesDisabled => (BreakerDone ? 1 : 0) + (LaserDone ? 1 : 0) + (VentDone ? 1 : 0);
+    public bool ShieldDown => NodesDisabled >= NodesRequired;
+    public SecuritySystem Security => security;
 
     public HeistPhase Phase { get; private set; }
     public int Alerts { get; private set; }

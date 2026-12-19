@@ -7,8 +7,8 @@ using UnityEngine.UI;
 /// <summary>Code-built TextMeshPro HUD and end screen.</summary>
 public class HeistHUD : MonoBehaviour
 {
-    TMP_Text status, objective, prompt, result;
-    GameObject endPanel;
+    TMP_Text status, objective, route, hidden, prompt, result;
+    GameObject endPanel, crosshair;
 
     void Awake()
     {
@@ -27,6 +27,18 @@ public class HeistHUD : MonoBehaviour
         Backing(root, Vector2.zero, new Vector2(335f, 125f), new Vector2(630f, 210f));
         objective.transform.SetAsLastSibling();
         status.transform.SetAsLastSibling();
+
+        // Route / security status strip under the objective, plus the in-world state cues.
+        Backing(root, new Vector2(0.5f, 1f), new Vector2(0f, -102f), new Vector2(1240f, 40f));
+        route = Text(root, "Route", new Vector2(0.5f, 1f), new Vector2(0f, -102f), new Vector2(1600f, 40f), 23f, TextAlignmentOptions.Center);
+        hidden = Text(root, "Hidden", new Vector2(0.5f, 0f), new Vector2(0f, 310f), new Vector2(600f, 44f), 28f, TextAlignmentOptions.Center);
+        hidden.characterSpacing = 18f;
+        var dot = new GameObject("Crosshair", typeof(Image)).GetComponent<Image>();
+        dot.transform.SetParent(root, false);
+        dot.rectTransform.sizeDelta = new Vector2(5f, 5f);
+        dot.color = new Color(0.85f, 0.95f, 1f, 0.85f);
+        dot.raycastTarget = false;
+        crosshair = dot.gameObject;
 
         prompt = Text(root, "Prompt", new Vector2(0.5f, 0f), new Vector2(0f, 250f), new Vector2(1000f, 60f), 32f, TextAlignmentOptions.Center);
 
@@ -99,10 +111,23 @@ public class HeistHUD : MonoBehaviour
         objective.text = (game.Phase == HeistPhase.Extract ? "Extract at the green rooftop elevator" : "Steal the Kurogane Data Core")
                          + $"    |    Alerts {game.Alerts}    Time {Clock(game.Elapsed)}";
 
+        int cams = game.Security != null ? game.Security.Online : 0;
+        route.text =
+            $"NODES {Mathf.Min(game.NodesDisabled, HeistGameManager.NodesRequired)}/{HeistGameManager.NodesRequired}   " +
+            $"{Node("Breaker", game.BreakerDone)}  {Node("Laser", game.LaserDone)}  {Node("Vent Relay", game.VentDone)}   |   " +
+            $"SHIELD {(game.ShieldDown ? "<color=#5CF29A>DOWN</color>" : "<color=#7FE3FF>UP</color>")}   |   " +
+            $"CAMERAS {cams}/{(game.Security != null ? game.Security.Total : 0)}   |   " +
+            (player.IsHidden ? "<color=#5CF29A>HIDDEN</color>" : "<color=#8A93A6>EXPOSED</color>") +
+            "   |   [TAB] View";
+        hidden.text = player.IsHidden && !HeistGameManager.IsOver ? "<color=#8FD9B6>HIDDEN</color>" : "";
+        crosshair.SetActive(TacticalCamera.IsFirstPerson && !HeistGameManager.IsOver);
+
         string text = w.TakedownTarget() != null ? "[E] Silent takedown" : player.Prompt;
         if (player.HoldProgress > 0f) text += $"  {Mathf.RoundToInt(player.HoldProgress * 100f)}%";
         prompt.text = HeistGameManager.IsOver ? "" : text ?? "";
     }
+
+    static string Node(string name, bool done) => done ? $"<color=#5CF29A>[{name}: OFF]</color>" : $"<color=#FFC857>[{name}: ON]</color>";
 
     static string Slot(WeaponSystem w, WeaponSlot slot) => w.Active == slot
         ? $"<color=#FFC857><b>[{(int)slot}] {slot}</b></color>"

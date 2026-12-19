@@ -17,6 +17,18 @@ public class OperatorRig : MonoBehaviour
 
     public Vector3 MuzzlePosition => hand != null ? hand.position + transform.forward * 0.35f : transform.position + Vector3.up;
 
+    /// <summary>0..1 through the current swing, or -1 when idle.</summary>
+    public float AttackProgress => attackTime > 0f ? 1f - attackTime / attackDuration : -1f;
+    public float AttackSide => attackSide;
+    public bool IsParryPose => parryTime > 0f;
+
+    /// <summary>First person: the body only casts shadows, so nothing clips into the camera.</summary>
+    public void SetFirstPerson(bool on)
+    {
+        var mode = on ? UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly : UnityEngine.Rendering.ShadowCastingMode.On;
+        foreach (var r in GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = mode;
+    }
+
     public void Build(bool isPlayer, Color uniform)
     {
         var cloth = VisualKit.Lit(uniform, 0.1f);

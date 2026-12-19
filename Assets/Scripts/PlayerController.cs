@@ -43,18 +43,40 @@ public class PlayerController : MonoBehaviour, IResettable
     public string Prompt => focused != null ? focused.Prompt : null;
     public float HoldProgress => focused != null && focused.HoldTime > 0f ? Mathf.Clamp01(holdTime / focused.HoldTime) : 0f;
 
+    /// <summary>Camera height above the feet; follows the smoothed capsule (1.62 / 1.02 / 0.42 / rolling).</summary>
+    public float EyeHeight => controller.height - 0.18f;
+
+    /// <summary>Tucked into a shadow alcove without sprinting or rolling.</summary>
+    public bool InShadow => !IsRolling && State != PlayerState.Sprinting && State != PlayerState.CrouchSprinting
+        && ShadowAlcove.Contains(transform.position);
+
+    /// <summary>In shadow and no conscious guard close enough to make you out.</summary>
+    public bool IsHidden
+    {
+        get
+        {
+            if (!InShadow) return false;
+            foreach (GuardAI g in GuardAI.All)
+                if (!g.IsKnockedOut && (g.transform.position - transform.position).sqrMagnitude < 2.2f * 2.2f) return false;
+            return true;
+        }
+    }
+
     /// <summary>Multiplier on enemy sight range and detection speed.</summary>
     public float Visibility
     {
         get
         {
+            float posed;
             switch (State)
             {
-                case PlayerState.Crouching: return 0.55f;
-                case PlayerState.CrouchSprinting: return 0.75f;
-                case PlayerState.Prone: return 0.25f;
-                default: return 1f;
+                case PlayerState.Crouching: posed = 0.55f; break;
+                case PlayerState.CrouchSprinting: posed = 0.75f; break;
+                case PlayerState.Prone: posed = 0.25f; break;
+                default: posed = 1f; break;
             }
+            // 0.15 of a 10 m sight range: a guard has to be almost on top of you.
+            return InShadow ? Mathf.Min(posed, 0.15f) : posed;
         }
     }
 
@@ -240,6 +262,13 @@ public class PlayerController : MonoBehaviour, IResettable
     void UpdateFacing(Vector3 move)
     {
         faceTimer -= Time.deltaTime;
+        if (TacticalCamera.IsFirstPerson)
+        {
+            // The body follows the view so takedowns, parries and throws face where you look.
+            faceDirection = Quaternion.Euler(0f, TacticalCamera.Instance.Yaw, 0f) * Vector3.forward;
+            transform.rotation = Quaternion.LookRotation(faceDirection);
+            return;
+        }
         if (IsRolling) faceDirection = State == PlayerState.Dodging ? -rollDirection : rollDirection;
         else if (faceTimer <= 0f && move.sqrMagnitude > 0.01f) faceDirection = move.normalized;
         transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(faceDirection), 1f - Mathf.Exp(-18f * Time.deltaTime));

@@ -10,6 +10,8 @@ public class BreakerBox : MonoBehaviour, IInteractable, IResettable
     float readyAt;
     Renderer lamp;
 
+    /// <summary>Counts as a security node once thrown, even after the cameras come back.</summary>
+    public bool Tripped { get; private set; }
     public string Prompt => "[E] Cut camera power";
     public Vector3 Position => transform.position;
     public float Range => 1.8f;
@@ -34,10 +36,15 @@ public class BreakerBox : MonoBehaviour, IInteractable, IResettable
 
     public void Interact()
     {
+        Tripped = true;
         readyAt = Time.time + outage + 3f;
         if (security != null) security.DisableCameras(outage);
         SoundRipple.Emit(transform.position, noiseRadius, NoiseKind.Alarm, gameObject);
     }
 
-    public void ResetState() => readyAt = 0f;
+    public void ResetState()
+    {
+        readyAt = 0f;
+        Tripped = false;
+    }
 }

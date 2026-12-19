@@ -37,7 +37,15 @@ public static class GameInput
     public static bool RetryPressed => Down(K?.rKey) || Down(K?.enterKey);
     public static bool AttackPressed => Down(M?.leftButton);
     public static bool ParryPressed => Down(M?.rightButton);
-    public static Vector2 PointerPosition => M != null ? M.position.ReadValue() : Vector2.zero;
+    public static bool ViewTogglePressed => Down(K?.tabKey);
+
+    /// <summary>Raw mouse movement this frame in pixels (first-person look).</summary>
+    public static Vector2 LookDelta => M != null ? M.delta.ReadValue() : Vector2.zero;
+
+    /// <summary>Set by the camera in first person: aiming then comes from this screen point, not the cursor.</summary>
+    public static Vector2? CrosshairOverride { get; set; }
+
+    public static Vector2 PointerPosition => CrosshairOverride ?? (M != null ? M.position.ReadValue() : Vector2.zero);
 
     /// <summary>Weapon slot 1-4 pressed this frame, or 0.</summary>
     public static int SlotPressed
@@ -56,7 +64,7 @@ public static class GameInput
     public static bool TryAimPoint(Camera cam, float height, out Vector3 point)
     {
         point = default;
-        if (cam == null || M == null) return false;
+        if (cam == null || (M == null && CrosshairOverride == null)) return false;
         Ray ray = cam.ScreenPointToRay(PointerPosition);
         if (!new Plane(Vector3.up, new Vector3(0f, height, 0f)).Raycast(ray, out float t)) return false;
         point = ray.GetPoint(t);

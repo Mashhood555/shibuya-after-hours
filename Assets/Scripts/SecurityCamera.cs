@@ -79,7 +79,7 @@ public class SecurityCamera : MonoBehaviour, IShootable, IResettable
     bool SeesPlayer(Vector3 flatForward)
     {
         PlayerController p = PlayerController.Instance;
-        if (p == null) return false;
+        if (p == null || p.InShadow) return false;
         Vector3 target = p.transform.position + Vector3.up * (p.Height * 0.6f);
         Vector3 flat = target - transform.position;
         flat.y = 0f;

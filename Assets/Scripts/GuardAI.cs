@@ -163,7 +163,8 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
             lastKnown = p.transform.position;
             unseenTimer = 0f;
             if (State == GuardState.Chase) return;
-            suspicion += Time.deltaTime * p.Visibility * Mathf.Lerp(0.7f, 3f, closeness);
+            // A shadow alcove only shrinks sight range; once you are seen at arm's length it fills normally.
+            suspicion += Time.deltaTime * (p.InShadow ? 1f : p.Visibility) * Mathf.Lerp(0.7f, 3f, closeness);
             if (suspicion >= 1f) EnterChase();
             else if (suspicion > 0.35f) Investigate(lastKnown);
         }

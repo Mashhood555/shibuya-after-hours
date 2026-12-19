@@ -5,6 +5,7 @@ public class LaserTerminal : MonoBehaviour, IInteractable
 {
     [SerializeField] LaserBarrier barrier;
 
+    public bool Hacked => barrier != null && !barrier.IsActive;
     public string Prompt => "[E] Hold to disable lasers";
     public Vector3 Position => transform.position;
     public float Range => 1.7f;
