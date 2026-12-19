@@ -13,7 +13,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
 {
     public static readonly List<GuardAI> All = new List<GuardAI>();
 
-    const float EyeHeight = 1.55f, ViewRange = 10f, ViewAngle = 85f;
+    const float EyeHeight = 1.55f, ViewRange = 8f, ViewAngle = 62f;
     const float PatrolSpeed = 1.7f, InvestigateSpeed = 2.5f, ChaseSpeed = 4.3f;
     const float RadioDelay = 2f, RadioRadius = 18f, LoseSightTime = 3f;
     const float StrikeRange = 1.5f, StrikeWindup = 0.5f, StrikeRecover = 0.9f;
@@ -30,6 +30,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
     OperatorRig rig;
     VisionCone cone;
     GameObject marker, alertPip;
+    Light flashlight;
     NavMeshPath path;
 
     Vector3 spawnPosition, investigatePoint, lastKnown;
@@ -61,6 +62,17 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
         rig.transform.SetParent(transform, false);
         rig.Build(false, new Color(0.2f, 0.22f, 0.3f));
         cone = VisionCone.Create(name + " Vision");
+
+        // Real flashlight matched to the vision cone, so the lit pool is what the guard can see.
+        flashlight = VisualKit.Pivot(transform, "Flashlight Beam", new Vector3(-0.22f, 1.25f, 0.35f)).gameObject.AddComponent<Light>();
+        flashlight.transform.localRotation = Quaternion.Euler(14f, 0f, 0f);
+        flashlight.type = LightType.Spot;
+        flashlight.color = new Color(1f, 0.93f, 0.76f);
+        flashlight.range = ViewRange;
+        flashlight.spotAngle = ViewAngle;
+        flashlight.innerSpotAngle = ViewAngle * 0.6f;
+        flashlight.intensity = 28f;
+        flashlight.shadows = LightShadows.Hard;
 
         alertPip = VisualKit.Part(PrimitiveType.Sphere, transform, "Alert Pip", new Vector3(0f, 2.2f, 0f), Vector3.one * 0.14f,
             VisualKit.Glow(Color.white)).gameObject;
@@ -118,6 +130,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
     {
         bool active = !IsKnockedOut;
         cone.SetVisible(active);
+        flashlight.enabled = active;
         alertPip.SetActive(active && (State != GuardState.Patrol || suspicion > 0.05f));
         if (!active) return;
 

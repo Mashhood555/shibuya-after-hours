@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -73,6 +74,21 @@ public static class VisualKit
         t.SetParent(parent, false);
         t.localPosition = localPos;
         return t;
+    }
+
+    /// <summary>World-space TextMeshPro sign. facingYaw is the direction the reader looks (TMP's +Z).</summary>
+    public static TextMeshPro Sign(Transform parent, string name, string text, Vector3 localPos, float facingYaw, float fontSize, Color color)
+    {
+        var sign = new GameObject(name).AddComponent<TextMeshPro>();
+        sign.transform.SetParent(parent, false);
+        sign.transform.localPosition = localPos;
+        sign.transform.rotation = Quaternion.Euler(0f, facingYaw, 0f);
+        sign.rectTransform.sizeDelta = new Vector2(3.2f, 1f);
+        sign.alignment = TextAlignmentOptions.Center;
+        sign.fontSize = fontSize;
+        sign.color = color;
+        sign.text = text;
+        return sign;
     }
 
     public static Mesh MeshObject(Transform parent, string name, Material mat, out GameObject go)

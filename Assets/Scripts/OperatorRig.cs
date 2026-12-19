@@ -4,13 +4,14 @@ public enum RigPosture { Stand, Crouch, Prone, Down }
 
 /// <summary>
 /// Primitive-built tactical character posed procedurally from posture, speed, roll and attack timers.
-/// Used by the player (skull balaclava, weapon meshes) and by guards (uniform only).
+/// Used by the player (skull balaclava, weapon meshes) and by guards (human proportions, flashlight, baton).
 /// </summary>
 public class OperatorRig : MonoBehaviour
 {
     Transform body, hips, torso, head, legL, legR, shinL, shinR, armL, armR, hand;
     readonly GameObject[] held = new GameObject[5];
     GameObject holsteredPistol, suppressor;
+    Transform elbowL, elbowR; // guards only
 
     RigPosture posture;
     float speed, rollProgress = -1f, rollSign = 1f, walkPhase, attackTime, attackDuration = 0.3f, attackSide = 1f, parryTime;
@@ -37,6 +38,12 @@ public class OperatorRig : MonoBehaviour
         var steel = VisualKit.Lit(new Color(0.55f, 0.57f, 0.6f), 0.7f, 0.9f);
         var visor = VisualKit.Lit(new Color(0.02f, 0.04f, 0.06f), 0.92f, 0.5f);
 
+        if (!isPlayer)
+        {
+            BuildGuard(cloth, carrier, dark, steel, visor);
+            return;
+        }
+
         // body pivots at hip height so prone and roll rotate around the centre of mass.
         body = VisualKit.Pivot(transform, "Body", new Vector3(0f, 0.9f, 0f));
         hips = VisualKit.Pivot(body, "Hips", Vector3.zero);
@@ -49,29 +56,103 @@ public class OperatorRig : MonoBehaviour
 
         head = VisualKit.Pivot(torso, "Head", new Vector3(0f, 0.66f, 0f));
         var skull = VisualKit.Part(PrimitiveType.Sphere, head, "Balaclava", Vector3.zero, new Vector3(0.27f, 0.3f, 0.27f),
-            isPlayer ? VisualKit.Lit(Color.white, 0.05f) : VisualKit.Lit(new Color(0.55f, 0.4f, 0.32f), 0.2f));
+            VisualKit.Lit(Color.white, 0.05f));
         skull.GetComponent<MeshFilter>().sharedMesh = VisualKit.FacingSphere();
-        if (isPlayer)
-        {
-            skull.GetComponent<Renderer>().sharedMaterial.SetTexture("_BaseMap", SkullMaskTexture.Build());
-            VisualKit.Part(PrimitiveType.Cube, head, "Goggles", new Vector3(0f, 0.025f, 0.125f), new Vector3(0.2f, 0.065f, 0.04f), visor);
-            VisualKit.Part(PrimitiveType.Cube, head, "HeadsetBand", new Vector3(0f, 0.147f, 0f), new Vector3(0.17f, 0.022f, 0.045f), dark);
-            for (int s = -1; s <= 1; s += 2)
-                VisualKit.Part(PrimitiveType.Cylinder, head, "EarCup", new Vector3(s * 0.145f, 0f, 0f), new Vector3(0.1f, 0.025f, 0.1f), dark)
-                    .localRotation = Quaternion.Euler(0f, 0f, 90f);
-            VisualKit.Part(PrimitiveType.Cube, head, "Mic", new Vector3(-0.11f, -0.07f, 0.11f), new Vector3(0.02f, 0.02f, 0.12f), dark);
-        }
-        else
-        {
-            VisualKit.Part(PrimitiveType.Cylinder, head, "Cap", new Vector3(0f, 0.12f, 0f), new Vector3(0.29f, 0.04f, 0.29f), carrier);
-        }
+        skull.GetComponent<Renderer>().sharedMaterial.SetTexture("_BaseMap", SkullMaskTexture.Build());
+        VisualKit.Part(PrimitiveType.Cube, head, "Goggles", new Vector3(0f, 0.025f, 0.125f), new Vector3(0.2f, 0.065f, 0.04f), visor);
+        VisualKit.Part(PrimitiveType.Cube, head, "HeadsetBand", new Vector3(0f, 0.147f, 0f), new Vector3(0.17f, 0.022f, 0.045f), dark);
+        for (int s = -1; s <= 1; s += 2)
+            VisualKit.Part(PrimitiveType.Cylinder, head, "EarCup", new Vector3(s * 0.145f, 0f, 0f), new Vector3(0.1f, 0.025f, 0.1f), dark)
+                .localRotation = Quaternion.Euler(0f, 0f, 90f);
+        VisualKit.Part(PrimitiveType.Cube, head, "Mic", new Vector3(-0.11f, -0.07f, 0.11f), new Vector3(0.02f, 0.02f, 0.12f), dark);
 
         legL = Leg(-0.11f, cloth, dark, out shinL);
         legR = Leg(0.11f, cloth, dark, out shinR);
         armL = Arm(-0.27f, cloth, dark, out _);
         armR = Arm(0.27f, cloth, dark, out hand);
 
-        if (isPlayer) BuildWeapons(steel, dark);
+        BuildWeapons(steel, dark);
+    }
+
+    static Transform Ball(Transform parent, string name, Vector3 at, Vector3 size, Material mat)
+        => VisualKit.Part(PrimitiveType.Sphere, parent, name, at, size, mat);
+
+    static Transform Box(Transform parent, string name, Vector3 at, Vector3 size, Material mat)
+        => VisualKit.Part(PrimitiveType.Cube, parent, name, at, size, mat);
+
+    /// <summary>Capsule limb segment hanging from its joint.</summary>
+    static void Segment(Transform joint, string name, float length, float width, float depth, Material mat)
+        => VisualKit.Part(PrimitiveType.Capsule, joint, name, new Vector3(0f, -length * 0.5f, 0f),
+            new Vector3(width, length * 0.56f, depth), mat);
+
+    /// <summary>A guard of realistic proportions, about 1.8 m tall, with baton and flashlight.</summary>
+    void BuildGuard(Material cloth, Material vest, Material dark, Material steel, Material visor)
+    {
+        var skin = VisualKit.Lit(new Color(0.72f, 0.52f, 0.4f), 0.25f);
+        var lens = VisualKit.Lit(new Color(1f, 0.96f, 0.82f), 0.5f, 0f, new Color(2.6f, 2.3f, 1.7f));
+
+        body = VisualKit.Pivot(transform, "Body", new Vector3(0f, 0.92f, 0f));
+        hips = VisualKit.Pivot(body, "Hips", Vector3.zero);
+        VisualKit.Part(PrimitiveType.Capsule, hips, "Pelvis", new Vector3(0f, -0.01f, 0f), new Vector3(0.2f, 0.16f, 0.2f), cloth)
+            .localRotation = Quaternion.Euler(0f, 0f, 90f);
+        Box(hips, "Belt", new Vector3(0f, 0.06f, 0f), new Vector3(0.31f, 0.06f, 0.21f), dark);
+
+        torso = VisualKit.Pivot(hips, "Torso", new Vector3(0f, 0.06f, 0f));
+        VisualKit.Part(PrimitiveType.Capsule, torso, "Abdomen", new Vector3(0f, 0.12f, 0f), new Vector3(0.28f, 0.16f, 0.19f), cloth);
+        VisualKit.Part(PrimitiveType.Capsule, torso, "Chest", new Vector3(0f, 0.34f, 0f), new Vector3(0.36f, 0.22f, 0.23f), cloth);
+        Box(torso, "Vest", new Vector3(0f, 0.32f, 0f), new Vector3(0.34f, 0.3f, 0.255f), vest);
+        for (int i = -1; i <= 1; i++)
+            Box(torso, "Pouch", new Vector3(i * 0.1f, 0.21f, 0.14f), new Vector3(0.075f, 0.09f, 0.04f), dark);
+        Box(torso, "Badge", new Vector3(-0.09f, 0.4f, 0.13f), new Vector3(0.05f, 0.035f, 0.01f), steel);
+        Box(torso, "Radio", new Vector3(0.12f, 0.43f, 0.12f), new Vector3(0.05f, 0.09f, 0.035f), dark);
+        VisualKit.Part(PrimitiveType.Capsule, torso, "Shoulders", new Vector3(0f, 0.47f, 0f), new Vector3(0.13f, 0.23f, 0.15f), cloth)
+            .localRotation = Quaternion.Euler(0f, 0f, 90f);
+        VisualKit.Part(PrimitiveType.Cylinder, torso, "Neck", new Vector3(0f, 0.57f, 0f), new Vector3(0.1f, 0.05f, 0.1f), skin);
+
+        head = VisualKit.Pivot(torso, "Head", new Vector3(0f, 0.6f, 0f));
+        Ball(head, "Skull", new Vector3(0f, 0.11f, 0f), new Vector3(0.2f, 0.245f, 0.22f), skin);
+        Box(head, "Jaw", new Vector3(0f, 0.035f, 0.025f), new Vector3(0.13f, 0.07f, 0.14f), skin);
+        Ball(head, "Nose", new Vector3(0f, 0.095f, 0.11f), new Vector3(0.033f, 0.05f, 0.04f), skin);
+        Box(head, "Visor", new Vector3(0f, 0.138f, 0.092f), new Vector3(0.175f, 0.045f, 0.045f), visor);
+        Ball(head, "Cap", new Vector3(0f, 0.185f, -0.005f), new Vector3(0.222f, 0.12f, 0.238f), vest);
+        Box(head, "Brim", new Vector3(0f, 0.175f, 0.12f), new Vector3(0.14f, 0.014f, 0.07f), vest);
+        for (int s = -1; s <= 1; s += 2)
+            Ball(head, "Ear", new Vector3(s * 0.1f, 0.1f, 0f), new Vector3(0.025f, 0.055f, 0.035f), skin);
+
+        legL = GuardLeg(-0.095f, cloth, dark, out shinL);
+        legR = GuardLeg(0.095f, cloth, dark, out shinR);
+        armL = GuardArm(-0.235f, cloth, vest, dark, out elbowL, out Transform handL);
+        armR = GuardArm(0.235f, cloth, vest, dark, out elbowR, out hand);
+
+        // Flashlight in the left hand, baton in the right; both extend from the fist along the forearm's axis.
+        VisualKit.Part(PrimitiveType.Cylinder, handL, "Flashlight", new Vector3(0f, -0.06f, 0f), new Vector3(0.05f, 0.09f, 0.05f), dark);
+        Ball(handL, "Lens", new Vector3(0f, -0.155f, 0f), new Vector3(0.055f, 0.025f, 0.055f), lens);
+        VisualKit.Part(PrimitiveType.Cylinder, hand, "Baton", new Vector3(0f, -0.04f, 0.16f), new Vector3(0.032f, 0.2f, 0.032f), dark)
+            .localRotation = Quaternion.Euler(90f, 0f, 0f);
+    }
+
+    Transform GuardLeg(float x, Material cloth, Material dark, out Transform shin)
+    {
+        var thigh = VisualKit.Pivot(hips, "Leg", new Vector3(x, -0.02f, 0f));
+        Segment(thigh, "Thigh", 0.44f, 0.15f, 0.16f, cloth);
+        shin = VisualKit.Pivot(thigh, "Shin", new Vector3(0f, -0.43f, 0f));
+        Segment(shin, "Calf", 0.4f, 0.115f, 0.125f, cloth);
+        Box(shin, "KneePad", new Vector3(0f, -0.02f, 0.065f), new Vector3(0.09f, 0.11f, 0.035f), dark);
+        VisualKit.Part(PrimitiveType.Cylinder, shin, "Boot Shaft", new Vector3(0f, -0.37f, 0f), new Vector3(0.125f, 0.07f, 0.13f), dark);
+        Box(shin, "Boot", new Vector3(0f, -0.43f, 0.04f), new Vector3(0.12f, 0.08f, 0.25f), dark);
+        return thigh;
+    }
+
+    Transform GuardArm(float x, Material cloth, Material vest, Material dark, out Transform elbow, out Transform grip)
+    {
+        var shoulder = VisualKit.Pivot(torso, "Arm", new Vector3(x, 0.46f, 0f));
+        Ball(shoulder, "Shoulder Pad", Vector3.zero, new Vector3(0.13f, 0.12f, 0.14f), vest);
+        Segment(shoulder, "Upper Arm", 0.29f, 0.1f, 0.1f, cloth);
+        elbow = VisualKit.Pivot(shoulder, "Elbow", new Vector3(0f, -0.29f, 0f));
+        Segment(elbow, "Forearm", 0.26f, 0.082f, 0.082f, cloth);
+        grip = VisualKit.Pivot(elbow, "Hand", new Vector3(0f, -0.28f, 0f));
+        Ball(grip, "Glove", Vector3.zero, new Vector3(0.075f, 0.095f, 0.08f), dark);
+        return shoulder;
     }
 
     Transform Leg(float x, Material cloth, Material dark, out Transform shin)
@@ -145,7 +226,20 @@ public class OperatorRig : MonoBehaviour
 
         float height = 0.9f, pitch = 0f, lean = speed > 5f ? 18f : 3f, headTilt = 0f;
         float thighL = swing * 40f, thighR = -swing * 40f, kneeL = Mathf.Max(0f, -swing) * 45f, kneeR = Mathf.Max(0f, swing) * 45f;
+        bool guard = elbowL != null;
+        if (guard && lean < 10f) lean = 2f;
         float armLx = -swing * 35f, armRx = -55f;
+        float bendL = -20f, bendR = -20f, headYaw = 0f;
+        if (guard)
+        {
+            // Flashlight arm held forward and steady; baton arm swings.
+            armLx = -28f - swing * 8f;
+            armRx = swing * 30f - 6f;
+            bendL = -58f;
+            bendR = -28f - Mathf.Abs(swing) * 20f;
+            // Standing idle: slow glances left and right, offset per guard.
+            if (speed < 0.1f) headYaw = Mathf.Sin(Time.time * 0.9f + GetHashCode() % 100) * 50f;
+        }
 
         switch (posture)
         {
@@ -187,7 +281,13 @@ public class OperatorRig : MonoBehaviour
         body.localPosition = Vector3.Lerp(body.localPosition, new Vector3(0f, height, 0f), k);
         body.localRotation = Quaternion.Slerp(body.localRotation, Quaternion.Euler(pitch, 0f, 0f), k);
         torso.localRotation = Quaternion.Slerp(torso.localRotation, Quaternion.Euler(lean, 0f, 0f), k);
-        head.localRotation = Quaternion.Slerp(head.localRotation, Quaternion.Euler(headTilt, 0f, 0f), k);
+        head.localRotation = Quaternion.Slerp(head.localRotation, Quaternion.Euler(headTilt, posture == RigPosture.Stand ? headYaw : 0f, 0f), k);
+        if (guard)
+        {
+            bool down = posture == RigPosture.Down;
+            elbowL.localRotation = Quaternion.Slerp(elbowL.localRotation, Quaternion.Euler(down ? -10f : bendL, 0f, 0f), k);
+            elbowR.localRotation = Quaternion.Slerp(elbowR.localRotation, Quaternion.Euler(down ? -10f : attackTime > 0f ? -5f : bendR, 0f, 0f), k);
+        }
         legL.localRotation = Quaternion.Slerp(legL.localRotation, Quaternion.Euler(thighL, 0f, 0f), k);
         legR.localRotation = Quaternion.Slerp(legR.localRotation, Quaternion.Euler(thighR, 0f, 0f), k);
         shinL.localRotation = Quaternion.Slerp(shinL.localRotation, Quaternion.Euler(kneeL, 0f, 0f), k);

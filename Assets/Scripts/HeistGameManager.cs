@@ -12,18 +12,25 @@ public class HeistGameManager : MonoBehaviour
     [SerializeField] DataCore dataCore;
     [SerializeField] ExtractionZone extraction;
     [SerializeField] HeistHUD hud;
-    [Header("Linked security nodes (any two drop the core shield)")]
+    [Header("Outer route: Breaker AND (Laser Terminal OR Vent Relay)")]
     [SerializeField] BreakerBox breaker;
     [SerializeField] LaserTerminal laserTerminal;
     [SerializeField] SecurityRelay ventRelay;
     [SerializeField] SecuritySystem security;
+    [SerializeField] LaserBarrier barrier;
+    [Header("Tunnel route")]
+    [SerializeField] VaultOverride vaultOverride;
+    [SerializeField] SecretNote secretNote;
+    [SerializeField] TunnelKeypad tunnel;
 
     public const int NodesRequired = 2;
     public bool BreakerDone => breaker != null && breaker.Tripped;
-    public bool LaserDone => laserTerminal != null && laserTerminal.Hacked;
-    public bool VentDone => ventRelay != null && ventRelay.Hacked;
-    public int NodesDisabled => (BreakerDone ? 1 : 0) + (LaserDone ? 1 : 0) + (VentDone ? 1 : 0);
-    public bool ShieldDown => NodesDisabled >= NodesRequired;
+    public bool LaserDone => (laserTerminal != null && laserTerminal.Hacked) || (ventRelay != null && ventRelay.Hacked);
+    public int NodesDisabled => (BreakerDone ? 1 : 0) + (LaserDone ? 1 : 0);
+    public bool OverrideUsed => vaultOverride != null && vaultOverride.Used;
+    public bool ShieldDown => OverrideUsed || NodesDisabled >= NodesRequired;
+    public SecretNote Note => secretNote;
+    public TunnelKeypad Tunnel => tunnel;
     public SecuritySystem Security => security;
 
     public HeistPhase Phase { get; private set; }
@@ -60,6 +67,7 @@ public class HeistGameManager : MonoBehaviour
         }
 
         Elapsed += Time.deltaTime;
+        if (barrier != null && barrier.IsActive && ShieldDown) barrier.SetActive(false);
         if (Phase == HeistPhase.Infiltrate && dataCore != null && dataCore.Stolen) Phase = HeistPhase.Extract;
         else if (Phase == HeistPhase.Extract && extraction != null && PlayerController.Instance != null
             && extraction.Contains(PlayerController.Instance.transform.position))
@@ -82,6 +90,7 @@ public class HeistGameManager : MonoBehaviour
     /// <summary>Restores every registered object without reloading the scene.</summary>
     public void Retry()
     {
+        ServiceElevator.CancelTransit();
         if (TacticalCamera.Instance != null) TacticalCamera.Instance.RestoreTime();
         VisualKit.ClearTransients();
         foreach (var item in Registry.Resettables.ToArray()) item.ResetState();

@@ -45,7 +45,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
 
     void Update()
     {
-        if (HeistGameManager.IsOver || Time.deltaTime <= 0f) return;
+        if (HeistGameManager.IsOver || Time.deltaTime <= 0f || ServiceElevator.InTransit) return;
         Recharge();
         FinishReload();
 
@@ -75,27 +75,15 @@ public class WeaponSystem : MonoBehaviour, IResettable
         player.Rig.SetSuppressor(Suppressed);
     }
 
-    /// <summary>Horizontal direction from the operator to the cursor.</summary>
-    Vector3 AimDirection()
-    {
-        if (TacticalCamera.IsFirstPerson)
-            return Vector3.ProjectOnPlane(player.ViewCamera.transform.forward, Vector3.up).normalized;
-
-        if (GameInput.TryAimPoint(player.ViewCamera, transform.position.y + 1f, out Vector3 point))
-        {
-            Vector3 d = point - transform.position;
-            d.y = 0f;
-            if (d.sqrMagnitude > 0.01f) return d.normalized;
-        }
-        return transform.forward;
-    }
+    /// <summary>Horizontal direction the operator is looking.</summary>
+    Vector3 AimDirection() =>
+        Vector3.ProjectOnPlane(player.ViewCamera.transform.forward, Vector3.up).normalized;
 
     Vector3 Chest => transform.position + Vector3.up * (player.Height * 0.65f);
 
     void Attack()
     {
         Vector3 aim = AimDirection();
-        player.FaceTowards(aim, 0.35f);
         switch (Active)
         {
             case WeaponSlot.Knife: KnifeSlash(aim); break;
@@ -155,7 +143,6 @@ public class WeaponSystem : MonoBehaviour, IResettable
         if (Time.time < parryReadyAt) return;
         parryUntil = Time.time + ParryWindow;
         parryReadyAt = Time.time + ParryCooldown;
-        player.FaceTowards(AimDirection(), 0.3f);
         player.Rig.PlayParry(ParryWindow);
         GameAudio.Play(Sfx.BatonSwing, transform.position, 0.4f);
     }
@@ -176,7 +163,6 @@ public class WeaponSystem : MonoBehaviour, IResettable
     {
         GuardAI guard = TakedownTarget();
         if (guard == null) return false;
-        player.FaceTowards(guard.transform.position - transform.position, 0.4f);
         player.Rig.PlayAttack(0.3f, 1f);
         GameAudio.Play(Sfx.KnifeSlash, transform.position, 0.35f);
         guard.KnockOut();
@@ -231,19 +217,10 @@ public class WeaponSystem : MonoBehaviour, IResettable
         magazine--;
         attackReadyAt = Time.time + FireInterval;
 
-        Vector3 origin = Chest;
-        Vector3 direction = aim;
+        // The round goes exactly where the crosshair points.
         Camera cam = player.ViewCamera;
-        if (TacticalCamera.IsFirstPerson)
-        {
-            // The round goes exactly where the crosshair points.
-            origin = cam.transform.position;
-            direction = cam.transform.forward;
-        }
-        // In 3/4, pointing the cursor at a target (e.g. a high camera) aims straight at it.
-        else if (cam != null && WorldQuery.FirstHit(cam.transform.position, cam.ScreenPointToRay(GameInput.PointerPosition).direction, 60f, transform, out RaycastHit under)
-            && under.collider.GetComponentInParent<IShootable>() != null)
-            direction = (under.collider.bounds.center - origin).normalized;
+        Vector3 origin = cam.transform.position;
+        Vector3 direction = cam.transform.forward;
 
         Vector3 end = origin + direction * PistolRange;
         if (WorldQuery.FirstHit(origin, direction, PistolRange, transform, out RaycastHit hit))
@@ -266,8 +243,8 @@ public class WeaponSystem : MonoBehaviour, IResettable
         if (TacticalCamera.Instance != null) TacticalCamera.Instance.Shake(Suppressed ? 0.05f : 0.12f);
     }
 
-    /// <summary>Where tracers and flashes start: the visible weapon in either view.</summary>
-    Vector3 Muzzle => TacticalCamera.IsFirstPerson && TacticalCamera.Instance.Viewmodel != null
+    /// <summary>Where tracers and flashes start: the visible first-person weapon.</summary>
+    Vector3 Muzzle => TacticalCamera.Instance != null && TacticalCamera.Instance.Viewmodel != null
         ? TacticalCamera.Instance.Viewmodel.MuzzlePosition : player.Rig.MuzzlePosition;
 
     void StartReload()
@@ -291,10 +268,9 @@ public class WeaponSystem : MonoBehaviour, IResettable
         if (decoys <= 0) return;
         float floor = transform.position.y + 0.08f;
         if (!GameInput.TryAimPoint(player.ViewCamera, floor, out Vector3 target))
-            target = transform.position + transform.forward * (TacticalCamera.IsFirstPerson ? 8f : 5f);
+            target = transform.position + transform.forward * 8f;
         Vector3 offset = Vector3.ClampMagnitude(new Vector3(target.x - transform.position.x, 0f, target.z - transform.position.z), DecoyRange);
         decoys--;
-        player.FaceTowards(offset, 0.3f);
         DecoyBolt.Throw(Chest, new Vector3(transform.position.x, floor, transform.position.z) + offset);
     }
 

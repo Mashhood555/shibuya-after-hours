@@ -11,7 +11,7 @@ public class DataCore : MonoBehaviour, IInteractable, IResettable
 
     static bool Locked => HeistGameManager.Instance != null && !HeistGameManager.Instance.ShieldDown;
     public string Prompt => Locked
-        ? $"Core shield locked: disable {HeistGameManager.NodesRequired - HeistGameManager.Instance.NodesDisabled} more security node(s)"
+        ? $"Core shield locked: disable {HeistGameManager.NodesRequired - HeistGameManager.Instance.NodesDisabled} more security node(s) or use the vault override"
         : "[E] Hold to steal the Kurogane Data Core";
     public Vector3 Position => transform.position;
     public float Range => 1.9f;

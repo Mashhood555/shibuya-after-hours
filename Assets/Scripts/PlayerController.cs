@@ -24,9 +24,9 @@ public class PlayerController : MonoBehaviour, IResettable
     enum Posture { Stand, Crouch, Prone }
     Posture posture;
 
-    Vector3 rollDirection, spawnPosition, faceDirection;
+    Vector3 rollDirection, spawnPosition;
     Quaternion spawnRotation;
-    float rollTime = -1f, rollReadyAt, stepTimer, faceTimer, holdTime;
+    float rollTime = -1f, rollReadyAt, stepTimer, holdTime;
     IInteractable focused;
 
     public PlayerState State { get; private set; }
@@ -98,7 +98,6 @@ public class PlayerController : MonoBehaviour, IResettable
 
         spawnPosition = transform.position;
         spawnRotation = transform.rotation;
-        faceDirection = transform.forward;
         Registry.Add(this);
     }
 
@@ -110,7 +109,7 @@ public class PlayerController : MonoBehaviour, IResettable
 
     void Update()
     {
-        if (HeistGameManager.IsOver || Time.deltaTime <= 0f)
+        if (HeistGameManager.IsOver || Time.deltaTime <= 0f || ServiceElevator.InTransit)
         {
             PlanarVelocity = Vector3.zero;
             return;
@@ -127,7 +126,7 @@ public class PlayerController : MonoBehaviour, IResettable
         else UpdateLocomotion(move);
 
         UpdateCapsule();
-        UpdateFacing(move);
+        UpdateFacing();
         UpdateInteraction();
 
         rig.SetRoll(IsRolling ? Mathf.Clamp01(rollTime / RollDuration) : -1f, State == PlayerState.Dodging);
@@ -249,29 +248,11 @@ public class PlayerController : MonoBehaviour, IResettable
         controller.center = new Vector3(0f, height * 0.5f + controller.skinWidth, 0f);
     }
 
-    /// <summary>Turn toward an attack or aim direction for a short time.</summary>
-    public void FaceTowards(Vector3 direction, float duration)
+    void UpdateFacing()
     {
-        direction.y = 0f;
-        if (direction.sqrMagnitude < 0.001f) return;
-        faceDirection = direction.normalized;
-        faceTimer = duration;
-        transform.rotation = Quaternion.LookRotation(faceDirection);
-    }
-
-    void UpdateFacing(Vector3 move)
-    {
-        faceTimer -= Time.deltaTime;
-        if (TacticalCamera.IsFirstPerson)
-        {
-            // The body follows the view so takedowns, parries and throws face where you look.
-            faceDirection = Quaternion.Euler(0f, TacticalCamera.Instance.Yaw, 0f) * Vector3.forward;
-            transform.rotation = Quaternion.LookRotation(faceDirection);
-            return;
-        }
-        if (IsRolling) faceDirection = State == PlayerState.Dodging ? -rollDirection : rollDirection;
-        else if (faceTimer <= 0f && move.sqrMagnitude > 0.01f) faceDirection = move.normalized;
-        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(faceDirection), 1f - Mathf.Exp(-18f * Time.deltaTime));
+        // The body follows the view so takedowns, parries and throws face where you look.
+        if (TacticalCamera.Instance != null)
+            transform.rotation = Quaternion.Euler(0f, TacticalCamera.Instance.Yaw, 0f);
     }
 
     // E goes to a knife takedown first, otherwise to the nearest usable object.
@@ -326,13 +307,12 @@ public class PlayerController : MonoBehaviour, IResettable
     {
         Teleport(spawnPosition);
         transform.rotation = spawnRotation;
-        faceDirection = spawnRotation * Vector3.forward;
         posture = Posture.Stand;
         State = PlayerState.Standing;
         Health = MaxHealth;
         PlanarVelocity = Vector3.zero;
         rollTime = -1f;
-        rollReadyAt = stepTimer = faceTimer = holdTime = 0f;
+        rollReadyAt = stepTimer = holdTime = 0f;
         focused = null;
         SetCapsule(StandHeight);
         rig.Snap();

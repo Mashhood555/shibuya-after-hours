@@ -1,16 +1,16 @@
 using UnityEngine;
 
-/// <summary>Wall terminal that shuts down its laser barrier.</summary>
-public class LaserTerminal : MonoBehaviour, IInteractable
+/// <summary>Security node: the barrier drops once this (or the vent relay) and the breaker are both done.</summary>
+public class LaserTerminal : MonoBehaviour, IInteractable, IResettable
 {
     [SerializeField] LaserBarrier barrier;
 
-    public bool Hacked => barrier != null && !barrier.IsActive;
-    public string Prompt => "[E] Hold to disable lasers";
+    public bool Hacked { get; private set; }
+    public string Prompt => "[E] Hold to disable the laser node";
     public Vector3 Position => transform.position;
     public float Range => 1.7f;
     public float HoldTime => 1f;
-    public bool CanInteract => isActiveAndEnabled && barrier != null && barrier.IsActive;
+    public bool CanInteract => isActiveAndEnabled && !Hacked && barrier != null && barrier.IsActive;
 
     void Awake()
     {
@@ -26,5 +26,7 @@ public class LaserTerminal : MonoBehaviour, IInteractable
 
     void OnDestroy() => Registry.Remove(this);
 
-    public void Interact() => barrier.SetActive(false);
+    public void Interact() => Hacked = true;
+
+    public void ResetState() => Hacked = false;
 }

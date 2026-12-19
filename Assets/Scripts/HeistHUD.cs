@@ -7,11 +7,16 @@ using UnityEngine.UI;
 /// <summary>Code-built TextMeshPro HUD and end screen.</summary>
 public class HeistHUD : MonoBehaviour
 {
-    TMP_Text status, objective, route, hidden, prompt, result;
+    public static HeistHUD Instance { get; private set; }
+
+    TMP_Text status, objective, route, hidden, prompt, result, message;
+    Image fade;
+    float messageUntil;
     GameObject endPanel, crosshair;
 
     void Awake()
     {
+        Instance = this;
         var canvasGo = new GameObject("Heist HUD", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         canvasGo.transform.SetParent(transform, false);
         canvasGo.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
@@ -29,8 +34,8 @@ public class HeistHUD : MonoBehaviour
         status.transform.SetAsLastSibling();
 
         // Route / security status strip under the objective, plus the in-world state cues.
-        Backing(root, new Vector2(0.5f, 1f), new Vector2(0f, -102f), new Vector2(1240f, 40f));
-        route = Text(root, "Route", new Vector2(0.5f, 1f), new Vector2(0f, -102f), new Vector2(1600f, 40f), 23f, TextAlignmentOptions.Center);
+        Backing(root, new Vector2(0.5f, 1f), new Vector2(0f, -102f), new Vector2(1420f, 40f));
+        route = Text(root, "Route", new Vector2(0.5f, 1f), new Vector2(0f, -102f), new Vector2(1800f, 40f), 23f, TextAlignmentOptions.Center);
         hidden = Text(root, "Hidden", new Vector2(0.5f, 0f), new Vector2(0f, 310f), new Vector2(600f, 44f), 28f, TextAlignmentOptions.Center);
         hidden.characterSpacing = 18f;
         var dot = new GameObject("Crosshair", typeof(Image)).GetComponent<Image>();
@@ -41,6 +46,17 @@ public class HeistHUD : MonoBehaviour
         crosshair = dot.gameObject;
 
         prompt = Text(root, "Prompt", new Vector2(0.5f, 0f), new Vector2(0f, 250f), new Vector2(1000f, 60f), 32f, TextAlignmentOptions.Center);
+
+        message = Text(root, "Message", new Vector2(0.5f, 0.5f), new Vector2(0f, 190f), new Vector2(1400f, 110f), 36f, TextAlignmentOptions.Center);
+
+        // Full-screen blackout for the service elevator ride.
+        fade = new GameObject("Fade", typeof(Image)).GetComponent<Image>();
+        fade.transform.SetParent(root, false);
+        fade.rectTransform.anchorMin = Vector2.zero;
+        fade.rectTransform.anchorMax = Vector2.one;
+        fade.rectTransform.offsetMin = fade.rectTransform.offsetMax = Vector2.zero;
+        fade.color = Color.clear;
+        fade.raycastTarget = false;
 
         endPanel = new GameObject("End Screen", typeof(Image));
         endPanel.transform.SetParent(root, false);
@@ -112,15 +128,15 @@ public class HeistHUD : MonoBehaviour
                          + $"    |    Alerts {game.Alerts}    Time {Clock(game.Elapsed)}";
 
         int cams = game.Security != null ? game.Security.Online : 0;
+        string code = game.Note != null && game.Note.Found ? $"<color=#5CF29A>VAULT CODE {game.Note.Code}</color>" : "<color=#8A93A6>VAULT CODE ????</color>";
         route.text =
-            $"NODES {Mathf.Min(game.NodesDisabled, HeistGameManager.NodesRequired)}/{HeistGameManager.NodesRequired}   " +
-            $"{Node("Breaker", game.BreakerDone)}  {Node("Laser", game.LaserDone)}  {Node("Vent Relay", game.VentDone)}   |   " +
-            $"SHIELD {(game.ShieldDown ? "<color=#5CF29A>DOWN</color>" : "<color=#7FE3FF>UP</color>")}   |   " +
+            $"{Node("Breaker", game.BreakerDone)}  {Node("Laser/Vent", game.LaserDone)}   |   " +
+            $"SHIELD {(game.ShieldDown ? "<color=#5CF29A>DOWN</color>" : "<color=#7FE3FF>UP</color>")}   |   {code}   |   " +
             $"CAMERAS {cams}/{(game.Security != null ? game.Security.Total : 0)}   |   " +
-            (player.IsHidden ? "<color=#5CF29A>HIDDEN</color>" : "<color=#8A93A6>EXPOSED</color>") +
-            "   |   [TAB] View";
+            (player.IsHidden ? "<color=#5CF29A>HIDDEN</color>" : "<color=#8A93A6>EXPOSED</color>");
         hidden.text = player.IsHidden && !HeistGameManager.IsOver ? "<color=#8FD9B6>HIDDEN</color>" : "";
-        crosshair.SetActive(TacticalCamera.IsFirstPerson && !HeistGameManager.IsOver);
+        crosshair.SetActive(!HeistGameManager.IsOver);
+        if (Time.unscaledTime > messageUntil || HeistGameManager.IsOver) message.text = "";
 
         string text = w.TakedownTarget() != null ? "[E] Silent takedown" : player.Prompt;
         if (player.HoldProgress > 0f) text += $"  {Mathf.RoundToInt(player.HoldProgress * 100f)}%";
@@ -135,6 +151,15 @@ public class HeistHUD : MonoBehaviour
 
     static string Clock(float seconds) => $"{(int)seconds / 60:00}:{(int)seconds % 60:00}";
 
+    /// <summary>Short centre-screen notice (code found, access denied).</summary>
+    public void Flash(string text, float seconds = 3f)
+    {
+        message.text = text;
+        messageUntil = Time.unscaledTime + seconds;
+    }
+
+    public void SetFade(float alpha) => fade.color = new Color(0f, 0f, 0f, alpha);
+
     public void ShowEndScreen(HeistGameManager game)
     {
         string headline = game.Phase == HeistPhase.Won ? $"EXTRACTED\n<size=96>{game.Grade.ToString().ToUpper()}</size>" : "<size=80>OPERATOR DOWN</size>";
@@ -142,5 +167,10 @@ public class HeistHUD : MonoBehaviour
         endPanel.SetActive(true);
     }
 
-    public void HideEndScreen() => endPanel.SetActive(false);
+    public void HideEndScreen()
+    {
+        endPanel.SetActive(false);
+        message.text = "";
+        SetFade(0f);
+    }
 }
