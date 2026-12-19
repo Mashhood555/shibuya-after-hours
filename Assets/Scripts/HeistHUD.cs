@@ -1,0 +1,101 @@
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+/// <summary>Code-built TextMeshPro HUD and end screen.</summary>
+public class HeistHUD : MonoBehaviour
+{
+    TMP_Text status, objective, prompt, result;
+    GameObject endPanel;
+
+    void Awake()
+    {
+        var canvasGo = new GameObject("Heist HUD", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        canvasGo.transform.SetParent(transform, false);
+        canvasGo.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+        var scaler = canvasGo.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        Transform root = canvasGo.transform;
+
+        objective = Text(root, "Objective", new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(1400f, 60f), 30f, TextAlignmentOptions.Center);
+        status = Text(root, "Status", new Vector2(0f, 0f), new Vector2(480f, 110f), new Vector2(900f, 180f), 28f, TextAlignmentOptions.BottomLeft);
+        prompt = Text(root, "Prompt", new Vector2(0.5f, 0f), new Vector2(0f, 250f), new Vector2(1000f, 60f), 32f, TextAlignmentOptions.Center);
+
+        endPanel = new GameObject("End Screen", typeof(Image));
+        endPanel.transform.SetParent(root, false);
+        var rect = (RectTransform)endPanel.transform;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+        endPanel.GetComponent<Image>().color = new Color(0.02f, 0.03f, 0.05f, 0.88f);
+
+        result = Text(endPanel.transform, "Result", new Vector2(0.5f, 0.5f), new Vector2(0f, 80f), new Vector2(1200f, 460f), 40f, TextAlignmentOptions.Center);
+
+        var button = new GameObject("Retry Button", typeof(Image), typeof(Button));
+        button.transform.SetParent(endPanel.transform, false);
+        var br = (RectTransform)button.transform;
+        br.anchoredPosition = new Vector2(0f, -240f);
+        br.sizeDelta = new Vector2(320f, 80f);
+        button.GetComponent<Image>().color = new Color(0.12f, 0.45f, 0.3f);
+        button.GetComponent<Button>().onClick.AddListener(() => HeistGameManager.Instance.Retry());
+        Text(button.transform, "Label", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(320f, 80f), 32f, TextAlignmentOptions.Center).text = "RETRY  [R]";
+        endPanel.SetActive(false);
+
+        if (EventSystem.current == null)
+        {
+            var es = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            es.GetComponent<InputSystemUIInputModule>().AssignDefaultActions();
+        }
+    }
+
+    static TMP_Text Text(Transform parent, string name, Vector2 anchor, Vector2 position, Vector2 size, float fontSize, TextAlignmentOptions align)
+    {
+        var t = new GameObject(name, typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+        t.transform.SetParent(parent, false);
+        var r = t.rectTransform;
+        r.anchorMin = r.anchorMax = anchor;
+        r.anchoredPosition = position;
+        r.sizeDelta = size;
+        t.fontSize = fontSize;
+        t.alignment = align;
+        t.color = new Color(0.9f, 0.94f, 1f);
+        t.raycastTarget = false;
+        return t;
+    }
+
+    void Update()
+    {
+        var game = HeistGameManager.Instance;
+        var player = PlayerController.Instance;
+        if (game == null || player == null) return;
+
+        var w = player.Weapons;
+        string ammo = w.Active == WeaponSlot.Pistol
+            ? $"{w.Magazine}/{w.Reserve}  {(w.Suppressed ? "Suppressed" : "UNSUPPRESSED")}{(w.IsReloading ? "  reloading" : "")}"
+            : w.Active == WeaponSlot.Taser ? $"{w.TaserCharges}/{WeaponSystem.MaxTaserCharges} charges" : "";
+
+        status.text = $"HP {player.Health}/{PlayerController.MaxHealth}    {player.State}\n" +
+                      $"[{(int)w.Active}] {w.Active}  {ammo}\n" +
+                      $"[Q] Decoys {w.Decoys}/{WeaponSystem.MaxDecoys}";
+        objective.text = (game.Phase == HeistPhase.Extract ? "Extract at the green rooftop elevator" : "Steal the Kurogane Data Core")
+                         + $"    |    Alerts {game.Alerts}    Time {Clock(game.Elapsed)}";
+
+        string text = w.TakedownTarget() != null ? "[E] Silent takedown" : player.Prompt;
+        if (player.HoldProgress > 0f) text += $"  {Mathf.RoundToInt(player.HoldProgress * 100f)}%";
+        prompt.text = HeistGameManager.IsOver ? "" : text ?? "";
+    }
+
+    static string Clock(float seconds) => $"{(int)seconds / 60:00}:{(int)seconds % 60:00}";
+
+    public void ShowEndScreen(HeistGameManager game)
+    {
+        string headline = game.Phase == HeistPhase.Won ? $"EXTRACTED\n<size=96>{game.Grade.ToString().ToUpper()}</size>" : "<size=80>OPERATOR DOWN</size>";
+        result.text = $"{headline}\n\nAlerts {game.Alerts}    Takedowns {game.Takedowns}    Unsuppressed shots {game.LoudShots}\nTime {Clock(game.Elapsed)}";
+        endPanel.SetActive(true);
+    }
+
+    public void HideEndScreen() => endPanel.SetActive(false);
+}

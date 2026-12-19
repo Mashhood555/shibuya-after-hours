@@ -19,3 +19,7 @@
 *.mdb
 *.opendb
 *.VC.db
+.plastic/
+.vscode/
+*.slnx
+ignore.conf
