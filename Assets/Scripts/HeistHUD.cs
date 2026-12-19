@@ -10,7 +10,8 @@ public class HeistHUD : MonoBehaviour
     public static HeistHUD Instance { get; private set; }
 
     TMP_Text status, objective, route, hidden, prompt, result, message;
-    Image fade;
+    Image fade, rollFill;
+    TMP_Text posture, rollLabel;
     float messageUntil;
     GameObject endPanel, crosshair;
 
@@ -48,6 +49,14 @@ public class HeistHUD : MonoBehaviour
         prompt = Text(root, "Prompt", new Vector2(0.5f, 0f), new Vector2(0f, 250f), new Vector2(1000f, 60f), 32f, TextAlignmentOptions.Center);
 
         message = Text(root, "Message", new Vector2(0.5f, 0.5f), new Vector2(0f, 190f), new Vector2(1400f, 110f), 36f, TextAlignmentOptions.Center);
+
+        // Posture badge and roll cooldown, bottom right.
+        var corner = new Vector2(1f, 0f);
+        Backing(root, corner, new Vector2(-235f, 130f), new Vector2(420f, 200f));
+        posture = Text(root, "Posture", corner, new Vector2(-235f, 155f), new Vector2(390f, 130f), 26f, TextAlignmentOptions.Center);
+        rollLabel = Text(root, "Roll Label", corner, new Vector2(-235f, 73f), new Vector2(360f, 30f), 20f, TextAlignmentOptions.Left);
+        Bar(root, "Roll Track", corner, new Vector2(-415f, 48f), new Color(1f, 1f, 1f, 0.15f));
+        rollFill = Bar(root, "Roll Fill", corner, new Vector2(-415f, 48f), Color.white);
 
         // Full-screen blackout for the service elevator ride.
         fade = new GameObject("Fade", typeof(Image)).GetComponent<Image>();
@@ -96,6 +105,43 @@ public class HeistHUD : MonoBehaviour
         image.raycastTarget = false;
     }
 
+    const float RollBarWidth = 360f;
+
+    // Left-anchored bar, so its width can be driven directly.
+    static Image Bar(Transform parent, string name, Vector2 anchor, Vector2 position, Color color)
+    {
+        var image = new GameObject(name, typeof(Image)).GetComponent<Image>();
+        image.transform.SetParent(parent, false);
+        image.rectTransform.anchorMin = image.rectTransform.anchorMax = anchor;
+        image.rectTransform.pivot = new Vector2(0f, 0.5f);
+        image.rectTransform.anchoredPosition = position;
+        image.rectTransform.sizeDelta = new Vector2(RollBarWidth, 10f);
+        image.color = color;
+        image.raycastTarget = false;
+        return image;
+    }
+
+    void UpdatePosture(PlayerController player)
+    {
+        string name, color;
+        switch (player.State)
+        {
+            case PlayerState.Sprinting: name = "SPRINT"; color = "#FF8A4C"; break;
+            case PlayerState.Crouching: name = "CROUCH"; color = "#5CF29A"; break;
+            case PlayerState.CrouchSprinting: name = "CROUCH SPRINT"; color = "#FFC857"; break;
+            case PlayerState.Prone: name = "PRONE"; color = "#7FE3FF"; break;
+            case PlayerState.Dodging: name = "DODGE"; color = "#D59CFF"; break;
+            case PlayerState.Rolling: name = "ROLL"; color = "#D59CFF"; break;
+            default: name = "STANDING"; color = "#E6F0FF"; break;
+        }
+        posture.text = $"<color={color}><size=42><b>{name}</b></size></color>\n" +
+            $"{player.PlanarVelocity.magnitude:0.0} m/s\n<size=21><color=#9AA6BC>noise {player.Noise:0.0}   visibility {Mathf.RoundToInt(player.Visibility * 100f)}%</color></size>";
+        float ready = player.RollReady;
+        rollFill.rectTransform.sizeDelta = new Vector2(RollBarWidth * ready, 10f);
+        rollFill.color = ready >= 1f ? new Color(0.36f, 0.95f, 0.6f) : new Color(1f, 0.62f, 0.25f);
+        rollLabel.text = ready >= 1f ? "[SPACE] ROLL READY" : "ROLL RECOVERING";
+    }
+
     static TMP_Text Text(Transform parent, string name, Vector2 anchor, Vector2 position, Vector2 size, float fontSize, TextAlignmentOptions align)
     {
         var t = new GameObject(name, typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
@@ -117,10 +163,11 @@ public class HeistHUD : MonoBehaviour
         var player = PlayerController.Instance;
         if (game == null || player == null) return;
 
+        UpdatePosture(player);
         var w = player.Weapons;
         status.text =
             $"HP <color=#FF5A64>{new string('|', Mathf.Max(0, player.Health))}</color> {player.Health}/{PlayerController.MaxHealth}" +
-            $"    <color=#7FE3FF>{player.State}</color>\n" +
+            "\n" +
             $"{Slot(w, WeaponSlot.Knife)}   {Slot(w, WeaponSlot.Baton)}   {Slot(w, WeaponSlot.Taser)}   {Slot(w, WeaponSlot.Pistol)}\n" +
             $"Pistol {w.Magazine}/{w.Reserve}  {(w.Suppressed ? "Suppressed" : "<color=#FF8A4C>UNSUPPRESSED</color>")}{(w.IsReloading ? "  reloading" : "")}\n" +
             $"Taser {w.TaserCharges}/{WeaponSystem.MaxTaserCharges}    [Q] Decoys {w.Decoys}/{WeaponSystem.MaxDecoys}";

@@ -12,8 +12,8 @@ public class FirstPersonViewmodel : MonoBehaviour
 
     readonly Transform[] weapons = new Transform[5];
     readonly Transform[] tips = new Transform[5];
-    Transform pivot, suppressor;
-    float bob, kick;
+    Transform pivot, suppressor, knife;
+    float bob, kick, pump;
     int lastMagazine, lastCharges;
 
     public Vector3 MuzzlePosition { get; private set; }
@@ -38,21 +38,19 @@ public class FirstPersonViewmodel : MonoBehaviour
             tips[slot] = VisualKit.Pivot(weapons[slot], "Tip", new Vector3(0f, 0.08f, 0.34f));
         }
 
-        // 1: carbon knife
-        Box(weapons[1], "Grip", new Vector3(0f, 0.01f, 0.03f), new Vector3(0.045f, 0.055f, 0.16f), gunmetal);
-        Box(weapons[1], "Guard", new Vector3(0f, 0.02f, 0.12f), new Vector3(0.06f, 0.11f, 0.02f), steel);
-        Box(weapons[1], "Blade", new Vector3(0f, 0.035f, 0.28f), new Vector3(0.012f, 0.062f, 0.3f), steel);
-        Box(weapons[1], "Spine", new Vector3(0f, 0.07f, 0.27f), new Vector3(0.018f, 0.012f, 0.28f), gunmetal);
+        // 1: carbon knife, point forward with the flat turned to the eye
+        knife = WeaponModels.Knife(weapons[1]);
+        knife.localPosition = new Vector3(0f, -0.006f, 0.022f);
+        knife.localRotation = Quaternion.Euler(-7f, -14f, -28f);
+        knife.localScale = Vector3.one * 1.3f;
 
         // 2: collapsible baton
-        var rod = VisualKit.Pivot(weapons[2], "Rod", new Vector3(0f, 0.02f, 0.05f));
-        rod.localRotation = Quaternion.Euler(-28f, -8f, 0f);
-        Tube(rod, "Handle", 0.05f, 0.052f, 0.18f, gunmetal);
-        Tube(rod, "Mid", 0.23f, 0.036f, 0.18f, steel);
-        Tube(rod, "End", 0.40f, 0.028f, 0.17f, steel);
-        Tube(rod, "Cap", 0.50f, 0.038f, 0.035f, brass);
-        tips[2].SetParent(rod, false);
-        tips[2].localPosition = new Vector3(0f, 0f, 0.52f);
+        var baton = WeaponModels.Baton(weapons[2]);
+        baton.localPosition = new Vector3(0f, 0.004f, 0.03f);
+        baton.localRotation = Quaternion.Euler(-28f, -8f, 0f);
+        baton.localScale = Vector3.one * 1.15f;
+        tips[2].SetParent(baton, false);
+        tips[2].localPosition = new Vector3(0f, 0f, 0.58f);
 
         // 3: compact taser
         Box(weapons[3], "Body", new Vector3(0f, 0.055f, 0.1f), new Vector3(0.085f, 0.09f, 0.22f), yellow);
@@ -83,6 +81,9 @@ public class FirstPersonViewmodel : MonoBehaviour
     static void Box(Transform parent, string name, Vector3 position, Vector3 scale, Material mat)
         => VisualKit.Part(PrimitiveType.Cube, parent, name, position, scale, mat);
 
+    static void Soft(Transform parent, string name, Vector3 position, Vector3 scale, Material mat)
+        => MeshKit.Part(parent, name, MeshKit.RoundedBox(), position, scale, mat);
+
     // Cylinder lying along +Z, centred at the given depth.
     static void Tube(Transform parent, string name, float z, float diameter, float length, Material mat)
         => VisualKit.Part(PrimitiveType.Cylinder, parent, name, new Vector3(0f, 0f, z), new Vector3(diameter, length * 0.5f, diameter), mat)
@@ -90,10 +91,14 @@ public class FirstPersonViewmodel : MonoBehaviour
 
     static void Hand(Transform parent, Vector3 at, Material glove, Material sleeve, float side)
     {
-        Box(parent, "Glove", at + new Vector3(0f, -0.015f, 0f), new Vector3(0.085f, 0.085f, 0.11f), glove);
+        Soft(parent, "Glove", at + new Vector3(0f, -0.015f, 0f), new Vector3(0.085f, 0.085f, 0.11f), glove);
+        // Fingers curled over the grip and a thumb along its inner side.
+        for (int i = 0; i < 4; i++)
+            Soft(parent, "Finger", at + new Vector3(-side * 0.012f, 0.026f, -0.036f + i * 0.025f), new Vector3(0.062f, 0.028f, 0.022f), glove);
+        Soft(parent, "Thumb", at + new Vector3(-side * 0.04f, 0.012f, 0.035f), new Vector3(0.026f, 0.03f, 0.065f), glove);
         var arm = VisualKit.Pivot(parent, "Forearm", at + new Vector3(0f, -0.03f, -0.03f));
         arm.localRotation = Quaternion.Euler(-24f, side * 22f, 0f);
-        Box(arm, "Sleeve", new Vector3(0f, 0f, -0.2f), new Vector3(0.095f, 0.095f, 0.36f), sleeve);
+        Soft(arm, "Sleeve", new Vector3(0f, 0f, -0.2f), new Vector3(0.095f, 0.095f, 0.36f), sleeve);
     }
 
     /// <summary>Called by the camera every frame.</summary>
@@ -106,6 +111,7 @@ public class FirstPersonViewmodel : MonoBehaviour
         int slot = (int)w.Active;
         for (int i = 1; i <= 4; i++) weapons[i].gameObject.SetActive(i == slot);
         suppressor.gameObject.SetActive(w.Suppressed);
+        knife.gameObject.SetActive(w.KnifeInHand);
 
         if (w.Magazine < lastMagazine || w.TaserCharges < lastCharges) kick = 1f;
         lastMagazine = w.Magazine;
@@ -113,10 +119,18 @@ public class FirstPersonViewmodel : MonoBehaviour
         kick = Mathf.MoveTowards(kick, 0f, Time.deltaTime * 7f);
 
         float speed = player.PlanarVelocity.magnitude;
-        bob += Time.deltaTime * speed * 2.2f;
+        bool sprinting = player.State == PlayerState.Sprinting || player.State == PlayerState.CrouchSprinting;
+        bob += Time.deltaTime * speed * (player.State == PlayerState.CrouchSprinting ? 3f : 2.2f);
         float amount = Mathf.Clamp01(speed / 6f) * 0.018f;
         Vector3 position = Rest + new Vector3(Mathf.Cos(bob) * amount, -Mathf.Abs(Mathf.Sin(bob)) * amount, -kick * 0.07f);
         Vector3 euler = new Vector3(-kick * 11f, 0f, 0f);
+
+        // Sprinting drops the hands and pumps the arms.
+        pump = Mathf.MoveTowards(pump, sprinting && speed > 2f ? 1f : 0f, Time.deltaTime * 6f);
+        position += new Vector3(Mathf.Sin(bob) * 0.07f, -0.07f + Mathf.Abs(Mathf.Cos(bob)) * 0.05f, Mathf.Sin(bob) * 0.09f) * pump;
+        euler += new Vector3(16f + Mathf.Sin(bob) * 14f, -12f, Mathf.Sin(bob) * 9f) * pump;
+        // Prone: forearms low and canted, dragging with the crawl.
+        if (player.IsProne) { position += new Vector3(0.02f, -0.025f + Mathf.Sin(bob * 0.6f) * amount * 2f, 0f); euler.z += 14f; }
 
         OperatorRig rig = player.Rig;
         float swing = rig.AttackProgress;

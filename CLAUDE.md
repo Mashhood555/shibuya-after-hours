@@ -6,7 +6,7 @@
 
 ## Setting & Visual Direction (NO Rain or Storm)
 - Clear, crisp midnight Tokyo high-rise gallery: spotless floor-to-ceiling glass overlooking sharp illuminated skyline towers and distant rooftop aviation beacons, dry polished obsidian marble with crisp reflection-probe sheen, warm museum track lights, brushed steel pedestals, and subtle bloom/ACES tonemapping.
-- Camera: smooth angled 3/4 tactical follow camera with slight cursor/move look-ahead, hit-stop, and micro-shake on takedowns, parries, and rolls.
+- Camera: First-Person only (TacticalCamera at operator eye height: Standing 1.68m, Crouching 1.08m, CrouchSprinting 1.00m, Prone 0.42m, Rolling dip 0.55m with a full roll curve), mouse look, sprint/roll FOV widening, hit-stop, and micro-shake on takedowns, parries, and rolls.
 
 ## Player Rig & Locomotion (PlayerController.cs)
 - Original tactical operative visual rig: matte charcoal balaclava with procedural white skull-jaw mask texture, dark visor goggles, radio headset, slate plate carrier, knee pads, and visible weapon swap meshes (including hip holster for slot 4).

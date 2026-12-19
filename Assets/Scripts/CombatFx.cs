@@ -30,6 +30,22 @@ public static class CombatFx
         Object.Destroy(go, 0.05f);
     }
 
+    /// <summary>Burst of hot streaks and a brief flash where metal meets something.</summary>
+    public static void Sparks(Vector3 position, Vector3 normal, int count = 10)
+    {
+        var mat = VisualKit.Glow(new Color(1f, 0.82f, 0.45f, 1f));
+        for (int i = 0; i < count; i++)
+        {
+            var streak = VisualKit.Part(PrimitiveType.Cube, VisualKit.TransientRoot, "Spark", position + normal * 0.02f,
+                new Vector3(0.012f, 0.012f, 0.09f), mat);
+            var spark = streak.gameObject.AddComponent<SparkFx>();
+            spark.velocity = (normal + Random.insideUnitSphere * 0.9f) * Random.Range(1.5f, 4.5f);
+            spark.life = Random.Range(0.18f, 0.4f);
+        }
+        Object.Destroy(mat, 1f);
+        MuzzleFlash(position + normal * 0.08f, 0.7f);
+    }
+
     public static void ShellEject(Vector3 position, Vector3 right)
     {
         var brass = VisualKit.Lit(new Color(0.8f, 0.62f, 0.25f), 0.7f, 0.9f);

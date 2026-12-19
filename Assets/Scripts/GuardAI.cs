@@ -64,7 +64,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
         cone = VisionCone.Create(name + " Vision");
 
         // Real flashlight matched to the vision cone, so the lit pool is what the guard can see.
-        flashlight = VisualKit.Pivot(transform, "Flashlight Beam", new Vector3(-0.22f, 1.25f, 0.35f)).gameObject.AddComponent<Light>();
+        flashlight = VisualKit.Pivot(transform, "Flashlight Beam", new Vector3(0f, 1.18f, 0.5f)).gameObject.AddComponent<Light>();
         flashlight.transform.localRotation = Quaternion.Euler(14f, 0f, 0f);
         flashlight.type = LightType.Spot;
         flashlight.color = new Color(1f, 0.93f, 0.76f);
@@ -219,6 +219,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
     {
         if (IsKnockedOut || State == GuardState.Stunned || State == GuardState.Chase) return;
         State = GuardState.Investigate;
+        point.y = Mathf.Max(point.y, spawnPosition.y); // noises from the tunnel are checked from the floor above
         investigatePoint = point;
         stateTimer = 3.5f;
         repathAt = 0f;

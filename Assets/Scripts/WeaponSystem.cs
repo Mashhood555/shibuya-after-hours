@@ -14,10 +14,16 @@ public class WeaponSystem : MonoBehaviour, IResettable
     const float PistolRange = 25f, ReloadTime = 1.2f, FireInterval = 0.2f;
     const float SuppressedNoise = 2.6f, UnsuppressedNoise = 11f, GunshotRadioRadius = 18f;
     const float DecoyRange = 10f, DecoyRecharge = 10f;
+    const float ThrowCooldown = 0.45f;
 
     PlayerController player;
     float attackReadyAt, comboExpiresAt, parryUntil, parryReadyAt, reloadDoneAt, taserTimer, decoyTimer;
     int combo;
+
+    ThrownKnife thrown;
+
+    /// <summary>False while the knife is out: no slash, throw or takedown until it is back.</summary>
+    public bool KnifeInHand => thrown == null;
 
     public WeaponSlot Active { get; private set; } = WeaponSlot.Knife;
     // Plain fields (not auto-properties) so the counts survive a script reload during Play Mode.
@@ -62,6 +68,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
         }
         if (GameInput.ReloadPressed && Active == WeaponSlot.Pistol) StartReload();
         if (GameInput.ParryPressed && Active == WeaponSlot.Baton) Parry();
+        if (GameInput.ParryPressed && Active == WeaponSlot.Knife && Time.time >= attackReadyAt) ThrowKnife();
         if (GameInput.AttackPressed && Time.time >= attackReadyAt) Attack();
     }
 
@@ -93,14 +100,34 @@ public class WeaponSystem : MonoBehaviour, IResettable
         }
     }
 
+    void ThrowKnife()
+    {
+        if (!KnifeInHand) return;
+        Transform view = player.ViewCamera.transform;
+        attackReadyAt = Time.time + ThrowCooldown;
+        player.Rig.PlayAttack(0.25f, 1f);
+        GameAudio.Play(Sfx.KnifeSlash, transform.position, 0.8f);
+        thrown = ThrownKnife.Throw(this, view.position, view.forward);
+        player.Rig.SetKnifeInHand(false);
+    }
+
+    public void OnKnifeRecovered()
+    {
+        thrown = null;
+        player.Rig.SetKnifeInHand(true);
+        GameAudio.Play(Sfx.Reload, transform.position, 0.4f);
+    }
+
     void KnifeSlash(Vector3 aim)
     {
+        if (!KnifeInHand) return;
         combo = Time.time < comboExpiresAt ? combo % 3 + 1 : 1;
         comboExpiresAt = Time.time + ComboWindow;
         bool finisher = combo == 3;
         attackReadyAt = Time.time + (finisher ? 0.5f : 0.25f);
         player.Rig.PlayAttack(0.22f, combo == 2 ? -1f : 1f);
         GameAudio.Play(Sfx.KnifeSlash, transform.position, finisher ? 1f : 0.7f);
+        SwingFx(combo == 2 ? -1f : 1f, 0.62f, finisher ? 130f : 95f, 0.13f, new Color(0.82f, 0.93f, 1f, 0.75f));
         Sweep(aim, KnifeRange, KnifeArc, finisher ? 1.5f : 0.75f, false);
     }
 
@@ -109,6 +136,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
         attackReadyAt = Time.time + 0.6f;
         player.Rig.PlayAttack(0.34f, 1f);
         GameAudio.Play(Sfx.BatonSwing, transform.position, 0.8f);
+        SwingFx(1f, 0.85f, 165f, 0.18f, new Color(1f, 0.82f, 0.5f, 0.6f));
         Sweep(aim, BatonRange, BatonArc, 1.5f, true);
     }
 
@@ -120,13 +148,25 @@ public class WeaponSystem : MonoBehaviour, IResettable
             GuardAI guard = GuardAI.All[i];
             if (!InArc(guard, aim, range, arc)) continue;
             guard.ApplyMelee(damage);
+            CombatFx.Sparks(guard.Center + Vector3.up * 0.25f, -aim, 9);
             hit = true;
             if (!multi) break;
         }
-        if (!hit) return;
+        if (!hit)
+        {
+            // Steel on stone: a swing that reaches a wall throws sparks.
+            Transform view = player.ViewCamera.transform;
+            if (WorldQuery.FirstHit(view.position, view.forward, range * 0.65f, transform, out RaycastHit wall)
+                && wall.collider.GetComponentInParent<GuardAI>() == null)
+                CombatFx.Sparks(wall.point, wall.normal, 6);
+            return;
+        }
         SoundRipple.Emit(transform.position, 2f, NoiseKind.Melee, gameObject);
         Impact(0.08f, 0.05f);
     }
+
+    void SwingFx(float side, float radius, float sweep, float width, Color color)
+        => SlashArcFx.Spawn(player.ViewCamera.transform, side, radius, sweep, width, color);
 
     bool InArc(GuardAI guard, Vector3 aim, float range, float arc)
     {
@@ -166,13 +206,14 @@ public class WeaponSystem : MonoBehaviour, IResettable
         player.Rig.PlayAttack(0.3f, 1f);
         GameAudio.Play(Sfx.KnifeSlash, transform.position, 0.35f);
         guard.KnockOut();
+        CombatFx.Sparks(guard.transform.position + Vector3.up * 1.45f, -transform.forward, 8);
         Impact(0.1f, 0.09f);
         return true;
     }
 
     public GuardAI TakedownTarget()
     {
-        if (Active != WeaponSlot.Knife) return null;
+        if (Active != WeaponSlot.Knife || !KnifeInHand) return null;
         foreach (GuardAI guard in GuardAI.All)
         {
             if (!guard.CanBeTakenDown) continue;
@@ -301,6 +342,8 @@ public class WeaponSystem : MonoBehaviour, IResettable
     public void ResetState()
     {
         Refill();
+        thrown = null; // Retry wipes transient objects, including the knife in flight
+        player.Rig.SetKnifeInHand(true);
         attackReadyAt = comboExpiresAt = parryReadyAt = taserTimer = decoyTimer = 0f;
         Select(WeaponSlot.Knife);
     }

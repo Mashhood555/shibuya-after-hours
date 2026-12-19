@@ -43,8 +43,32 @@ public class PlayerController : MonoBehaviour, IResettable
     public string Prompt => focused != null ? focused.Prompt : null;
     public float HoldProgress => focused != null && focused.HoldTime > 0f ? Mathf.Clamp01(holdTime / focused.HoldTime) : 0f;
 
-    /// <summary>Camera height above the feet; follows the smoothed capsule (1.62 / 1.02 / 0.42 / rolling).</summary>
-    public float EyeHeight => controller.height - 0.18f;
+    /// <summary>Camera height above the feet for the current state, never above the smoothed capsule top.</summary>
+    public float EyeHeight
+    {
+        get
+        {
+            float eye;
+            switch (State)
+            {
+                case PlayerState.Crouching: eye = 1.08f; break;
+                case PlayerState.CrouchSprinting: eye = 1.00f; break;
+                case PlayerState.Prone: eye = 0.42f; break;
+                case PlayerState.Dodging:
+                case PlayerState.Rolling: eye = 0.55f; break;
+                default: eye = 1.68f; break;
+            }
+            return Mathf.Min(eye, controller.height - 0.08f);
+        }
+    }
+
+    /// <summary>0..1 through the current roll, or -1.</summary>
+    public float RollProgress => IsRolling ? Mathf.Clamp01(rollTime / RollDuration) : -1f;
+    public Vector3 RollDirection => rollDirection;
+    /// <summary>1 when a roll is ready; fills from 0 after each roll.</summary>
+    public float RollReady => 1f - Mathf.Clamp01((rollReadyAt - Time.time) / RollCooldown);
+    /// <summary>Radius of the footstep noise at the current pace.</summary>
+    public float Noise { get; private set; }
 
     /// <summary>Tucked into a shadow alcove without sprinting or rolling.</summary>
     public bool InShadow => !IsRolling && State != PlayerState.Sprinting && State != PlayerState.CrouchSprinting
@@ -187,6 +211,7 @@ public class PlayerController : MonoBehaviour, IResettable
         }
 
         Move(move * speed);
+        Noise = moving ? noise : 0f;
 
         stepTimer -= Time.deltaTime;
         if (moving && stepTimer <= 0f)
@@ -266,6 +291,7 @@ public class PlayerController : MonoBehaviour, IResettable
         {
             if (!item.CanInteract) continue;
             Vector3 d = item.Position - transform.position;
+            if (Mathf.Abs(d.y) > 2.2f) continue; // nothing is used through a floor
             d.y = 0f;
             float dist = d.magnitude;
             if (dist <= item.Range && dist < best) { best = dist; nearest = item; }
