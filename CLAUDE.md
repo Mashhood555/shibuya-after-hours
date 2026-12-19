@@ -16,11 +16,15 @@
 
 ## Weapons & Gadgets (WeaponSystem.cs)
 - Keys 1 / 2 / 3 / 4 swap weapons (with matching mesh visibility on the operator):
-  1. Carbon Knife: 3-hit slash combo; silent instant takedown (E) behind unaware or investigating guards.
+  1. Carbon Knife (imported cyberpunk knife mesh): 3-hit slash combo; silent instant takedown (E) behind unaware or investigating guards; right-click throws from a pool of 6 (stuck knives are recovered with E, and one regenerates every 12s).
   2. Collapsible Baton: wide arc sweep hitting multiple guards; timed right-click parry opens guards to a counter-strike.
-  3. Compact Taser: mid-range stagger interrupting alarm calls; 2 rechargeable charges (loud noise ring).
+  3. Shattered Crystal Sword: fast, wide 3-hit slash combo; heavy right-click overhead cleave that staggers every guard in front and interrupts alarm calls.
   4. Tactical Pistol: semi-auto raycast sidearm (left-click fire, R reload, V toggle suppressor on/off). Starts with 6 mag / 6 reserve rounds. Suppressed (default): noise radius 2.6, 1-shot disables security cameras and downs unaware guards, 2-shot downs alerted guards. Unsuppressed: noise radius 11.0, 1-shot downs any guard but triggers nearby radio investigation. Brief muzzle flash, tracer line, shell-eject tick, and micro-shake.
-- Key Q: throwable metal decoy bolt creating a targeted sound ripple where it lands (3 charges, regenerates slowly).
+- Key Q: throwable metal decoy bolt creating a targeted sound ripple where it lands (8 charges, one regenerates every 4s).
+
+## Art Assets
+- Guards: `Assets/Art/GuardModel.fbx` (Humanoid) driven by `Assets/Art/GuardAnimator.controller` (float `Speed`, triggers `Hit`, `KnockOut`) through `GuardVisual.cs` on each guard's `Model` child.
+- Imported weapons are loaded from prefabs in `Assets/Resources/Weapons/` (grip at origin, blade along +Z).
 
 ## Guard AI, Security & Heist Loop (GuardAI.cs, SecuritySystem.cs, HeistGameManager.cs)
 - Guard states: Patrol -> Investigate -> Chase -> Stunned -> KnockedOut.

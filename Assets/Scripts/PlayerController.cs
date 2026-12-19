@@ -115,7 +115,7 @@ public class PlayerController : MonoBehaviour, IResettable
 
         rig = new GameObject("Operator Rig").AddComponent<OperatorRig>();
         rig.transform.SetParent(transform, false);
-        rig.Build(true, new Color(0.14f, 0.15f, 0.17f));
+        rig.Build(new Color(0.14f, 0.15f, 0.17f));
 
         if (weapons == null) weapons = GetComponent<WeaponSystem>();
         if (weapons == null) weapons = gameObject.AddComponent<WeaponSystem>();

@@ -1,12 +1,12 @@
 using UnityEngine;
 
 /// <summary>
-/// The thrown carbon knife: spins along its path with a metallic trail, sparks and rings on impact,
-/// sticks into walls and floors (or staggers a guard), then returns by itself or with E.
+/// A thrown cyberpunk knife: spins along its path with a metallic trail, sparks and rings on impact,
+/// sticks into walls and floors until recovered with E. Misses and guard hits fly back.
 /// </summary>
 public class ThrownKnife : MonoBehaviour, IInteractable
 {
-    const float Speed = 21f, Gravity = 6f, MaxFlight = 1.6f, StuckTime = 6f, ReturnSpeed = 18f;
+    const float Speed = 21f, Gravity = 6f, MaxFlight = 1.6f, StuckTime = 45f, ReturnSpeed = 18f;
     const float ImpactNoise = 4.5f, Damage = 1f;
 
     enum Phase { Flying, Stuck, Returning }
@@ -34,7 +34,6 @@ public class ThrownKnife : MonoBehaviour, IInteractable
         knife.owner = owner;
         knife.velocity = direction * Speed;
         knife.model = WeaponModels.Knife(go.transform);
-        knife.model.localScale = Vector3.one * 1.25f;
 
         knife.trail = go.AddComponent<TrailRenderer>();
         knife.trail.sharedMaterial = VisualKit.Glow(Color.white);
@@ -62,7 +61,7 @@ public class ThrownKnife : MonoBehaviour, IInteractable
         switch (phase)
         {
             case Phase.Flying: Fly(dt); break;
-            case Phase.Stuck: if (timer >= StuckTime) Recall(); break;
+            case Phase.Stuck: if (timer >= StuckTime) Destroy(gameObject); break; // regen replaces it
             case Phase.Returning: Return(dt); break;
         }
     }
@@ -103,7 +102,7 @@ public class ThrownKnife : MonoBehaviour, IInteractable
         hit.collider.GetComponentInParent<IShootable>()?.OnShot(true, owner.transform.position);
         // Bury the point a few centimetres; the grip stays proud of the surface.
         transform.rotation = Quaternion.LookRotation(direction);
-        transform.position = hit.point - direction * 0.36f;
+        transform.position = hit.point - direction * 0.29f;
         phase = Phase.Stuck;
         timer = 0f;
         trail.emitting = false;

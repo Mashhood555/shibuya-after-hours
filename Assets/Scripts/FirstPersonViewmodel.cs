@@ -14,7 +14,7 @@ public class FirstPersonViewmodel : MonoBehaviour
     readonly Transform[] tips = new Transform[5];
     Transform pivot, suppressor, knife;
     float bob, kick, pump;
-    int lastMagazine, lastCharges;
+    int lastMagazine;
 
     public Vector3 MuzzlePosition { get; private set; }
 
@@ -28,7 +28,6 @@ public class FirstPersonViewmodel : MonoBehaviour
         var steel = VisualKit.Lit(new Color(0.62f, 0.65f, 0.7f), 0.75f, 0.85f, new Color(0.05f, 0.06f, 0.08f));
         var gunmetal = VisualKit.Lit(new Color(0.16f, 0.17f, 0.2f), 0.6f, 0.7f, new Color(0.02f, 0.025f, 0.035f));
         var brass = VisualKit.Lit(new Color(0.8f, 0.6f, 0.28f), 0.7f, 0.9f, new Color(0.08f, 0.05f, 0.02f));
-        var yellow = VisualKit.Lit(new Color(0.95f, 0.75f, 0.1f), 0.4f, 0f, new Color(0.12f, 0.09f, 0f));
         var spark = VisualKit.Lit(new Color(0.3f, 0.7f, 1f), 0.5f, 0f, new Color(0.5f, 1.6f, 3f));
 
         for (int slot = 1; slot <= 4; slot++)
@@ -38,11 +37,11 @@ public class FirstPersonViewmodel : MonoBehaviour
             tips[slot] = VisualKit.Pivot(weapons[slot], "Tip", new Vector3(0f, 0.08f, 0.34f));
         }
 
-        // 1: carbon knife, point forward with the flat turned to the eye
+        // 1: cyberpunk knife, point forward with the flat turned to the eye
         knife = WeaponModels.Knife(weapons[1]);
         knife.localPosition = new Vector3(0f, -0.006f, 0.022f);
-        knife.localRotation = Quaternion.Euler(-7f, -14f, -28f);
-        knife.localScale = Vector3.one * 1.3f;
+        knife.localRotation = Quaternion.Euler(-12f, -22f, -62f);
+        knife.localScale = Vector3.one * 1.15f;
 
         // 2: collapsible baton
         var baton = WeaponModels.Baton(weapons[2]);
@@ -52,11 +51,13 @@ public class FirstPersonViewmodel : MonoBehaviour
         tips[2].SetParent(baton, false);
         tips[2].localPosition = new Vector3(0f, 0f, 0.58f);
 
-        // 3: compact taser
-        Box(weapons[3], "Body", new Vector3(0f, 0.055f, 0.1f), new Vector3(0.085f, 0.09f, 0.22f), yellow);
-        Box(weapons[3], "Grip", new Vector3(0f, -0.04f, 0.02f), new Vector3(0.06f, 0.13f, 0.07f), gunmetal);
-        for (int s = -1; s <= 1; s += 2)
-            Box(weapons[3], "Prong", new Vector3(s * 0.025f, 0.06f, 0.23f), new Vector3(0.012f, 0.012f, 0.05f), spark);
+        // 3: shattered crystal sword, raised from the lower right and angled across the view
+        var sword = WeaponModels.Sword(weapons[3]);
+        sword.localPosition = new Vector3(0.02f, 0f, 0.02f);
+        sword.localRotation = Quaternion.Euler(-40f, 4f, -24f);
+        sword.localScale = Vector3.one * 0.62f;
+        tips[3].SetParent(sword, false);
+        tips[3].localPosition = new Vector3(0f, 0f, 0.95f);
 
         // 4: tactical pistol (two handed)
         Hand(weapons[4], new Vector3(-0.09f, -0.04f, 0.02f), glove, sleeve, -1f);
@@ -106,16 +107,15 @@ public class FirstPersonViewmodel : MonoBehaviour
     {
         if (gameObject.activeSelf != visible) gameObject.SetActive(visible);
         WeaponSystem w = player.Weapons;
-        if (!visible) { lastMagazine = w.Magazine; lastCharges = w.TaserCharges; return; }
+        if (!visible) { lastMagazine = w.Magazine; return; }
 
         int slot = (int)w.Active;
         for (int i = 1; i <= 4; i++) weapons[i].gameObject.SetActive(i == slot);
         suppressor.gameObject.SetActive(w.Suppressed);
         knife.gameObject.SetActive(w.KnifeInHand);
 
-        if (w.Magazine < lastMagazine || w.TaserCharges < lastCharges) kick = 1f;
+        if (w.Magazine < lastMagazine) kick = 1f;
         lastMagazine = w.Magazine;
-        lastCharges = w.TaserCharges;
         kick = Mathf.MoveTowards(kick, 0f, Time.deltaTime * 7f);
 
         float speed = player.PlanarVelocity.magnitude;
@@ -134,7 +134,14 @@ public class FirstPersonViewmodel : MonoBehaviour
 
         OperatorRig rig = player.Rig;
         float swing = rig.AttackProgress;
-        if (swing >= 0f && slot <= 2)
+        if (swing >= 0f && slot <= 3 && rig.AttackSide == 0f)
+        {
+            // Overhead cleave: wind back high, then chop down through the centre.
+            float t = Mathf.SmoothStep(0f, 1f, swing);
+            position += new Vector3(-0.16f, Mathf.Lerp(0.16f, -0.12f, t), 0.1f * Mathf.Sin(swing * Mathf.PI));
+            euler += new Vector3(Mathf.Lerp(-35f, 85f, t), 8f, 0f);
+        }
+        else if (swing >= 0f && slot <= 3)
         {
             float arc = Mathf.Lerp(1f, -1f, swing) * rig.AttackSide;
             position += new Vector3(arc * 0.16f - 0.1f, 0.04f * Mathf.Sin(swing * Mathf.PI), 0.07f * Mathf.Sin(swing * Mathf.PI));

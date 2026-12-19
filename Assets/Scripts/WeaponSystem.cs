@@ -1,38 +1,37 @@
 using UnityEngine;
 
-public enum WeaponSlot { Knife = 1, Baton = 2, Taser = 3, Pistol = 4 }
+public enum WeaponSlot { Knife = 1, Baton = 2, Sword = 3, Pistol = 4 }
 
 /// <summary>Weapons 1-4 and the Q decoy bolt.</summary>
 [RequireComponent(typeof(PlayerController))]
 public class WeaponSystem : MonoBehaviour, IResettable
 {
-    public const int MagazineSize = 6, StartReserve = 6, MaxTaserCharges = 2, MaxDecoys = 3;
+    public const int MagazineSize = 6, StartReserve = 6, MaxKnives = 6, MaxDecoys = 8;
 
     const float KnifeRange = 1.7f, KnifeArc = 90f, ComboWindow = 0.8f;
     const float BatonRange = 2.2f, BatonArc = 170f, ParryWindow = 0.28f, ParryCooldown = 0.7f;
-    const float TaserRange = 7f, TaserStun = 2.6f, TaserRecharge = 12f, TaserNoise = 8f;
+    const float SwordRange = 2.4f, SwordArc = 150f, CleaveRange = 2.6f, CleaveArc = 110f;
+    const float CleaveCooldown = 1.1f, CleaveStagger = 2.4f, CleaveNoise = 4f;
     const float PistolRange = 25f, ReloadTime = 1.2f, FireInterval = 0.2f;
     const float SuppressedNoise = 2.6f, UnsuppressedNoise = 11f, GunshotRadioRadius = 18f;
-    const float DecoyRange = 10f, DecoyRecharge = 10f;
+    const float DecoyRange = 10f, DecoyRecharge = 4f, KnifeRegen = 12f;
     const float ThrowCooldown = 0.45f;
 
     PlayerController player;
-    float attackReadyAt, comboExpiresAt, parryUntil, parryReadyAt, reloadDoneAt, taserTimer, decoyTimer;
+    float attackReadyAt, comboExpiresAt, parryUntil, parryReadyAt, reloadDoneAt, knifeTimer, decoyTimer, knifeDrawnAt;
     int combo;
 
-    ThrownKnife thrown;
-
-    /// <summary>False while the knife is out: no slash, throw or takedown until it is back.</summary>
-    public bool KnifeInHand => thrown == null;
+    /// <summary>False for a moment after a throw, while the next knife is drawn.</summary>
+    public bool KnifeInHand => Time.time >= knifeDrawnAt;
 
     public WeaponSlot Active { get; private set; } = WeaponSlot.Knife;
     // Plain fields (not auto-properties) so the counts survive a script reload during Play Mode.
-    int magazine = MagazineSize, reserve = StartReserve, taserCharges = MaxTaserCharges, decoys = MaxDecoys;
+    int magazine = MagazineSize, reserve = StartReserve, knives = MaxKnives, decoys = MaxDecoys;
     bool unsuppressed;
 
     public int Magazine => magazine;
     public int Reserve => reserve;
-    public int TaserCharges => taserCharges;
+    public int Knives => knives;
     public int Decoys => decoys;
     public bool Suppressed => !unsuppressed;
     public bool IsReloading => reloadDoneAt > 0f;
@@ -69,6 +68,8 @@ public class WeaponSystem : MonoBehaviour, IResettable
         if (GameInput.ReloadPressed && Active == WeaponSlot.Pistol) StartReload();
         if (GameInput.ParryPressed && Active == WeaponSlot.Baton) Parry();
         if (GameInput.ParryPressed && Active == WeaponSlot.Knife && Time.time >= attackReadyAt) ThrowKnife();
+        if (GameInput.ParryPressed && Active == WeaponSlot.Sword && Time.time >= attackReadyAt) SwordCleave(AimDirection());
+        player.Rig.SetKnifeInHand(KnifeInHand);
         if (GameInput.AttackPressed && Time.time >= attackReadyAt) Attack();
     }
 
@@ -95,32 +96,31 @@ public class WeaponSystem : MonoBehaviour, IResettable
         {
             case WeaponSlot.Knife: KnifeSlash(aim); break;
             case WeaponSlot.Baton: BatonSweep(aim); break;
-            case WeaponSlot.Taser: FireTaser(aim); break;
+            case WeaponSlot.Sword: SwordSlash(aim); break;
             case WeaponSlot.Pistol: FirePistol(aim); break;
         }
     }
 
     void ThrowKnife()
     {
-        if (!KnifeInHand) return;
+        if (knives <= 0) return;
+        knives--;
         Transform view = player.ViewCamera.transform;
         attackReadyAt = Time.time + ThrowCooldown;
+        knifeDrawnAt = Time.time + ThrowCooldown * 0.7f;
         player.Rig.PlayAttack(0.25f, 1f);
         GameAudio.Play(Sfx.KnifeSlash, transform.position, 0.8f);
-        thrown = ThrownKnife.Throw(this, view.position, view.forward);
-        player.Rig.SetKnifeInHand(false);
+        ThrownKnife.Throw(this, view.position, view.forward);
     }
 
     public void OnKnifeRecovered()
     {
-        thrown = null;
-        player.Rig.SetKnifeInHand(true);
+        knives = Mathf.Min(MaxKnives, knives + 1);
         GameAudio.Play(Sfx.Reload, transform.position, 0.4f);
     }
 
     void KnifeSlash(Vector3 aim)
     {
-        if (!KnifeInHand) return;
         combo = Time.time < comboExpiresAt ? combo % 3 + 1 : 1;
         comboExpiresAt = Time.time + ComboWindow;
         bool finisher = combo == 3;
@@ -140,7 +140,34 @@ public class WeaponSystem : MonoBehaviour, IResettable
         Sweep(aim, BatonRange, BatonArc, 1.5f, true);
     }
 
-    void Sweep(Vector3 aim, float range, float arc, float damage, bool multi)
+    void SwordSlash(Vector3 aim)
+    {
+        combo = Time.time < comboExpiresAt ? combo % 3 + 1 : 1;
+        comboExpiresAt = Time.time + ComboWindow;
+        bool finisher = combo == 3;
+        float side = combo == 2 ? -1f : 1f;
+        attackReadyAt = Time.time + (finisher ? 0.5f : 0.28f);
+        player.Rig.PlayAttack(0.24f, side);
+        GameAudio.Play(Sfx.BatonSwing, transform.position, finisher ? 1f : 0.75f);
+        SwingFx(side, 1.05f, finisher ? 175f : 145f, 0.24f, new Color(1f, 0.38f, 0.55f, 0.75f));
+        Sweep(aim, SwordRange, SwordArc, finisher ? 1.25f : 0.75f, true);
+    }
+
+    /// <summary>Heavy overhead cleave: everyone in front is staggered, which also cancels radio calls.</summary>
+    void SwordCleave(Vector3 aim)
+    {
+        combo = 0;
+        attackReadyAt = Time.time + CleaveCooldown;
+        player.Rig.PlayAttack(0.45f, 0f); // side 0 = overhead chop
+        GameAudio.Play(Sfx.BatonSwing, transform.position, 1f);
+        SwingFx(1f, 1.2f, 120f, 0.38f, new Color(1f, 0.6f, 0.75f, 0.9f));
+        if (!Sweep(aim, CleaveRange, CleaveArc, 1f, true, CleaveStagger)) return;
+        GameAudio.Play(Sfx.TaserSnap, transform.position, 0.5f); // crystal crack
+        SoundRipple.Emit(transform.position, CleaveNoise, NoiseKind.Melee, gameObject);
+        Impact(0.16f, 0.09f);
+    }
+
+    bool Sweep(Vector3 aim, float range, float arc, float damage, bool multi, float stagger = 0f)
     {
         bool hit = false;
         for (int i = GuardAI.All.Count - 1; i >= 0; i--)
@@ -148,6 +175,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
             GuardAI guard = GuardAI.All[i];
             if (!InArc(guard, aim, range, arc)) continue;
             guard.ApplyMelee(damage);
+            if (stagger > 0f) guard.Stun(stagger); // no effect if the blow already dropped the guard
             CombatFx.Sparks(guard.Center + Vector3.up * 0.25f, -aim, 9);
             hit = true;
             if (!multi) break;
@@ -159,10 +187,11 @@ public class WeaponSystem : MonoBehaviour, IResettable
             if (WorldQuery.FirstHit(view.position, view.forward, range * 0.65f, transform, out RaycastHit wall)
                 && wall.collider.GetComponentInParent<GuardAI>() == null)
                 CombatFx.Sparks(wall.point, wall.normal, 6);
-            return;
+            return false;
         }
         SoundRipple.Emit(transform.position, 2f, NoiseKind.Melee, gameObject);
         Impact(0.08f, 0.05f);
+        return true;
     }
 
     void SwingFx(float side, float radius, float sweep, float width, Color color)
@@ -213,7 +242,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
 
     public GuardAI TakedownTarget()
     {
-        if (Active != WeaponSlot.Knife || !KnifeInHand) return null;
+        if (Active != WeaponSlot.Knife) return null;
         foreach (GuardAI guard in GuardAI.All)
         {
             if (!guard.CanBeTakenDown) continue;
@@ -223,32 +252,6 @@ public class WeaponSystem : MonoBehaviour, IResettable
                 return guard;
         }
         return null;
-    }
-
-    void FireTaser(Vector3 aim)
-    {
-        if (taserCharges <= 0) return;
-        taserCharges--;
-        GameAudio.Play(Sfx.TaserSnap, transform.position);
-        attackReadyAt = Time.time + 0.7f;
-
-        // Forgiving cone: closest guard within a few degrees of the aim.
-        GuardAI target = null;
-        float best = TaserRange;
-        foreach (GuardAI guard in GuardAI.All)
-        {
-            if (!InArc(guard, aim, TaserRange, 24f)) continue;
-            float dist = Vector3.Distance(transform.position, guard.transform.position);
-            if (dist <= best) { best = dist; target = guard; }
-        }
-
-        Vector3 muzzle = Muzzle;
-        Vector3 end = target != null ? target.Center
-            : muzzle + aim * WorldQuery.WallDistance(muzzle, aim, TaserRange, transform);
-        CombatFx.Tracer(muzzle, end, new Color(0.45f, 0.8f, 1f, 1f), 0.12f);
-        if (target != null) target.Stun(TaserStun);
-        SoundRipple.Emit(transform.position, TaserNoise, NoiseKind.Taser, gameObject);
-        Impact(0.07f, target != null ? 0.05f : 0f);
     }
 
     void FirePistol(Vector3 aim)
@@ -317,7 +320,7 @@ public class WeaponSystem : MonoBehaviour, IResettable
 
     void Recharge()
     {
-        if (taserCharges < MaxTaserCharges && (taserTimer += Time.deltaTime) >= TaserRecharge) { taserCharges++; taserTimer = 0f; }
+        if (knives < MaxKnives && (knifeTimer += Time.deltaTime) >= KnifeRegen) { knives++; knifeTimer = 0f; }
         if (decoys < MaxDecoys && (decoyTimer += Time.deltaTime) >= DecoyRecharge) { decoys++; decoyTimer = 0f; }
     }
 
@@ -328,12 +331,12 @@ public class WeaponSystem : MonoBehaviour, IResettable
         if (hitStop > 0f) TacticalCamera.Instance.HitStop(hitStop);
     }
 
-    /// <summary>Full loadout: 6/6 suppressed pistol, 2 taser charges, 3 decoys.</summary>
+    /// <summary>Full loadout: 6/6 suppressed pistol, 6 throwing knives, 8 decoys.</summary>
     void Refill()
     {
         magazine = MagazineSize;
         reserve = StartReserve;
-        taserCharges = MaxTaserCharges;
+        knives = MaxKnives;
         decoys = MaxDecoys;
         unsuppressed = false;
         reloadDoneAt = 0f;
@@ -342,9 +345,8 @@ public class WeaponSystem : MonoBehaviour, IResettable
     public void ResetState()
     {
         Refill();
-        thrown = null; // Retry wipes transient objects, including the knife in flight
-        player.Rig.SetKnifeInHand(true);
-        attackReadyAt = comboExpiresAt = parryReadyAt = taserTimer = decoyTimer = 0f;
+        player.Rig.SetKnifeInHand(true); // Retry wipes transient objects, including knives in flight
+        attackReadyAt = comboExpiresAt = parryReadyAt = knifeTimer = decoyTimer = knifeDrawnAt = 0f;
         Select(WeaponSlot.Knife);
     }
 }

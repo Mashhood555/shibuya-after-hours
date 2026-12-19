@@ -26,8 +26,9 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
     [SerializeField] Transform[] waypoints;
     [SerializeField] float waypointPause = 1.2f;
 
+    [SerializeField] GuardVisual visual; // rigged model child, placed in the scene
+
     CharacterController controller;
-    OperatorRig rig;
     VisionCone cone;
     GameObject marker, alertPip;
     Light flashlight;
@@ -58,9 +59,6 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
         controller.skinWidth = 0.03f;
         controller.center = new Vector3(0f, 0.93f, 0f);
 
-        rig = new GameObject("Guard Rig").AddComponent<OperatorRig>();
-        rig.transform.SetParent(transform, false);
-        rig.Build(false, new Color(0.2f, 0.22f, 0.3f));
         cone = VisionCone.Create(name + " Vision");
 
         // Real flashlight matched to the vision cone, so the lit pool is what the guard can see.
@@ -78,6 +76,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
             VisualKit.Glow(Color.white)).gameObject;
 
         path = new NavMeshPath();
+        if (visual == null) visual = GetComponentInChildren<GuardVisual>();
         spawnPosition = transform.position;
         spawnRotation = transform.rotation;
         health = MaxHealth;
@@ -107,9 +106,9 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
 
     void Update()
     {
-        if (HeistGameManager.IsOver || Time.deltaTime <= 0f) { rig.SetPose(IsKnockedOut ? RigPosture.Down : RigPosture.Stand, 0f); return; }
+        if (HeistGameManager.IsOver || Time.deltaTime <= 0f) { visual.SetSpeed(0f); return; }
         speed = 0f;
-        if (IsKnockedOut) { rig.SetPose(RigPosture.Down, 0f); return; }
+        if (IsKnockedOut) return;
 
         if (State == GuardState.Stunned) UpdateStunned();
         else
@@ -123,7 +122,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
                 case GuardState.Chase: UpdateChase(); break;
             }
         }
-        rig.SetPose(RigPosture.Stand, speed);
+        visual.SetSpeed(speed);
     }
 
     void LateUpdate()
@@ -251,6 +250,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
     {
         if (IsKnockedOut) return;
         State = GuardState.Stunned;
+        visual.PlayHit();
         stateTimer = Mathf.Max(seconds, 0.1f);
         windup = 0f;
         chaseTimer = 0f;
@@ -292,7 +292,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
         alertPip.SetActive(false);
         ClearMarker();
         // Flat collider-free body: it can still be spotted but blocks nothing.
-        rig.SetPose(RigPosture.Down, 0f);
+        visual.KnockOut();
         if (HeistGameManager.Instance != null) HeistGameManager.Instance.RegisterTakedown();
     }
 
@@ -358,7 +358,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
         else if (distance <= StrikeRange && WorldQuery.HasLineOfSight(Center, p.transform.position + Vector3.up * (p.Height * 0.5f), transform))
         {
             Face(p.transform.position - transform.position);
-            if (Time.time >= strikeReadyAt) { windup = StrikeWindup; rig.PlayParry(StrikeWindup); }
+            if (Time.time >= strikeReadyAt) { windup = StrikeWindup; visual.WindUp(StrikeWindup); }
         }
         else MoveTo(lastKnown, ChaseSpeed);
     }
@@ -367,7 +367,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
     {
         windup = 0f;
         strikeReadyAt = Time.time + StrikeRecover;
-        rig.PlayAttack(0.25f, 1f);
+        visual.Strike(0.25f);
         Vector3 d = Flat(p.transform.position - transform.position);
         if (d.magnitude > StrikeRange + 0.3f || Vector3.Angle(transform.forward, d) > 70f) return;
         if (p.Weapons.IsParrying) p.Weapons.OnParrySuccess(this);
@@ -466,7 +466,7 @@ public class GuardAI : MonoBehaviour, IShootable, IResettable
         BodyDiscovered = false;
         routeIndex = 0;
         route.Clear();
-        rig.Snap();
+        visual.ResetPose();
         cone.SetVisible(true);
     }
 }

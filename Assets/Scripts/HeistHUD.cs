@@ -168,9 +168,9 @@ public class HeistHUD : MonoBehaviour
         status.text =
             $"HP <color=#FF5A64>{new string('|', Mathf.Max(0, player.Health))}</color> {player.Health}/{PlayerController.MaxHealth}" +
             "\n" +
-            $"{Slot(w, WeaponSlot.Knife)}   {Slot(w, WeaponSlot.Baton)}   {Slot(w, WeaponSlot.Taser)}   {Slot(w, WeaponSlot.Pistol)}\n" +
+            $"{Slot(w, WeaponSlot.Knife)}   {Slot(w, WeaponSlot.Baton)}   {Slot(w, WeaponSlot.Sword)}   {Slot(w, WeaponSlot.Pistol)}\n" +
             $"Pistol {w.Magazine}/{w.Reserve}  {(w.Suppressed ? "Suppressed" : "<color=#FF8A4C>UNSUPPRESSED</color>")}{(w.IsReloading ? "  reloading" : "")}\n" +
-            $"Taser {w.TaserCharges}/{WeaponSystem.MaxTaserCharges}    [Q] Decoys {w.Decoys}/{WeaponSystem.MaxDecoys}";
+            $"Knives {w.Knives}/{WeaponSystem.MaxKnives}    [Q] Decoys {w.Decoys}/{WeaponSystem.MaxDecoys}";
         objective.text = (game.Phase == HeistPhase.Extract ? "Extract at the green rooftop elevator" : "Steal the Kurogane Data Core")
                          + $"    |    Alerts {game.Alerts}    Time {Clock(game.Elapsed)}";
 
